@@ -32,7 +32,7 @@
 - 面板三个可切换的卡片：**会话配置（默认）/ 卡片配置 / 全局默认**，每档都有编辑器、保存、清除覆盖、载入上一级生效文本。
 
 - **渲染接入（原文层为主，DOM 兜底）**：主路径注册 `tavernUi.registerTextMarker`，在 markdown 与段落排版**之前**从原文里切出候选段（正则只框候选，判不成立就返回 `null`，原文照显），命中段整段换成气泡；这样括号与换行天然完整，不会被宿主的分段排版按句读切开。DOM 那条（`MutationObserver` + `decorateTextNode`）降级为兜底：只在 marker 不生效的场合（旧宿主、工作台等）接手，marker 摘走的文字它看不到，两条路不会重复渲染。**不注册 `turnView`、不接管整轮正文**（那会连带丢掉人物卡 HTML 与 markdown 旁白）。
-- **与内置气泡互斥**：内置「气泡与配音」一开就注入 `@bubble` 格式提示词，与本插件的五形态打架；检测到页面上出现非本插件的 `.fork-bubble` 时，控制台警告一次并弹一张可关闭的提示卡，不替用户改任何设置。
+- **与内置气泡互斥**：内置「气泡与配音」一开就注入 `@bubble` 格式提示词，与本插件的五形态打架；**只在本插件当前会话的开关为开时**，检测到页面上出现非本插件的 `.fork-bubble` 才控制台警告一次并弹一张可关闭的提示卡（开关关掉时提示卡自动撤掉），不替用户改任何设置。
 - **会话 id**：直接读对话页容器的 `[data-conversation-session]`，不依赖任何插件视图或探针。
 - **样式**：骨架直接复用原生气泡类名（`.fork-bubbles` / `.fork-bubble` / `.fork-bubble-avatar` / `.fork-bubble-body` / `.fork-bubble-head` / `.fork-bubble-name` / `.fork-bubble-mood` / `.fork-bubble-text` / `.fork-voice-button`），主题变量跟着 DSHT 皮肤走；插件只补原生没有的两样：台词行尾的「译」胶囊与展开的译文块。
 - **头像**：从素材库取。角色绑 `figure{packId,figureId}` 后自动拉该 figure 默认造型头像（`/api/dsh-asset-library/v2/thumbnail`）；`avatar` 可直接覆盖。**没绑定就不取**（见「素材解析」）。
@@ -113,12 +113,15 @@ DSHT 的酒馆插件就是 `profile-data/tavern/data/plugins/<文件夹>` 下的
 
 **语音解析顺序**
 
-1. `figure.packId + figure.figureId` → 包内 `voiceLibrary[figure.voice.voice].sources` 的 fish `voiceId/model` → `voiceSynthExport`（默认，`mode=library`）。
+1. `figure.packId + figure.figureId` → 包内 `voiceLibrary[figure.voice.voice].sources` 的默认 source → `voiceSynthExport`（默认，`mode=library`）。
 2. `voice{voiceId,model,serviceId}` → 直接用这组参数。
 3. `mode=tavern` → DSHT 的 `openAssetPackVoice`（只在点缀场景用；卡片配音开关关掉时会 `voice-unbound`）。
 4. `mode=tts` → 只用显式 `voice`。
 
-`speech.serviceId` 留空时，自动从控制面 `services` 里挑第一个 `fish-audio`。`voiceSynthExport` 单次文本上限 200 字符，超出按钮显示「文本过长」，不发请求。
+**提供方透明**：source 只按宿主的 `voice-schema` 读通用字段——`kind`（`voice-id` / `preset` / `reference-list`）、`provider`（提供方类型，不做枚举）、`serviceId`（可选，指定服务实例）、`model`（可选）。选服务顺序是：source 的 `serviceId` → 会话配置的 `speech.serviceId` → 控制面 `services` 里 `kind` 等于该 `provider` 的服务 → 第一个可用服务。插件不认识任何具体后端，也不写死模型；`model` 为空时**整个字段不传**，由控制面的 `params.model ?? 服务默认模型` 兜底（以前传空串会被判参数非法，报成 `SERVICE_OFFLINE`）。
+`reference-list` 这种 source 没有单一声音，单句合成用不了，会退回原生朗读。
+
+**长句**：控制面 `voiceSynth` 自己校验 `text.length <= 1500`，插件先按这个公开上限在标点处切段（切点找不到才硬切），依次合成、上一段播完再放下一段；若某个后端另有更紧的上限并返回 `*_TOO_LONG` / `INVALID_INPUT`，自动对半再切重试（最多 3 层）。不再有 200 字直接拒播。
 
 ## 设置面板里怎么绑人
 
@@ -148,8 +151,8 @@ DSHT 的酒馆插件就是 `profile-data/tavern/data/plugins/<文件夹>` 下的
 
 ## 已知边界
 
-- `voiceSynthExport` 只支持 fish-audio 服务，按次计费且不回缓存；插件自带 60 条内存 data URL 缓存。
-- 配音译文超过 200 字符时不出声（接口硬限制），显示「文本过长」。
+- `voiceSynthExport` 走控制面，任何已配置的语音服务都可用（fish / azure / minimax / volcengine / qwen / openai 兼容等），具体后端与计费由宿主决定；插件自带 60 条内存 data URL 缓存。
+- 配音长句按 1500 字上限分段合成、顺序播放；`reference-list` 类音色（多参考音频）不支持单句合成，退回原生朗读。
 - 动作表情只认行首那种 `*…*` / `（…）`；正文里的星号不受影响。
 - 优先级方向（-2 vs -1）与 `ctx.slots.entries` 是否读到原生组件，以运行时日志为准；拿不到原生条目时插件静默不注册。
 
