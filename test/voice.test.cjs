@@ -97,7 +97,7 @@ function harness(initialFigure = { packId: 'p0', figureId: 'f0' }, failOn = null
   }
   const ss = fakeSession()
   const api = new Function('fetch', 'fail', 'voiceLog', 'setTimeout', 'sessionStorage', 'config', voiceBlock +
-    '\nreturn { ttsControl, figureKey, pointGeneralVoice, restoreGeneralVoice, setBaseVoice, baseFigureOf, serialVoice, afterVoiceIdle, scheduleRestoreFallback, healPinnedVoice, voiceState }')(
+    '\nreturn { ttsControl, figureKey, pointGeneralVoice, pointSystemVoice, restoreGeneralVoice, setBaseVoice, baseFigureOf, serialVoice, afterVoiceIdle, scheduleRestoreFallback, healPinnedVoice, voiceState }')(
     fakeFetch, mkFail, () => {}, setTimeout, ss, cfg,
   )
   return { api, calls, sessionStorage: ss, box, get current() { return box.current }, setCurrent: (f) => { box.current = f } }
@@ -246,7 +246,92 @@ const lastSet = (calls) => [...calls].reverse().find((c) => c.method === 'setRea
   ])
   ok('设置页写入与朗读切换同队列不交错', seq.join(',') === 'line,line2' && o.current && o.current.figureId === 'f2', seq.join(','))
 
-  // 设置页入口（不开舞台也能改通用声音）
+  // ── 三档兜底：人物 → 通用声音 → 系统默认语音 ──────────────────────────────
+  const playBlock = between('async function playBubble(', 'function bubbleVoiceInput(')
+  function playHarness(plan) {
+    const calls = []
+    const states = []
+    const skip = { serialVoice: 0, pointGeneralVoice: 0, restoreGeneralVoice: 0, pointSystemVoice: 0, afterVoiceIdle: 0 }
+    const api = new Function(
+      'serialVoice', 'pointGeneralVoice', 'restoreGeneralVoice', 'pointSystemVoice', 'speakViaHost',
+      'speakable', 'figureKey', 'voiceLog', 'config', 'isMuteCode', 'afterVoiceIdle', 'browserVoiceHint', 'scheduleRestoreFallback', 'snapshotGeneral',
+      playBlock + '\nreturn { playBubble }',
+    )(
+      async (fn) => fn(),
+      async () => { skip.pointGeneralVoice++; calls.push('point:figure') },
+      async () => { skip.restoreGeneralVoice++; calls.push('restore') },
+      async () => { skip.pointSystemVoice++; calls.push('point:system') },
+      async () => {
+        const next = plan.shift()
+        calls.push('speak')
+        if (next === 'silent') throw Object.assign(new Error('HOST_SPEAK_SILENT'), { code: 'HOST_SPEAK_SILENT' })
+        if (next && next.code) throw Object.assign(new Error(next.code), { code: next.code })
+        return true
+      },
+      (t) => t,
+      (f) => (f && f.packId ? 'k' : ''),
+      () => {},
+      { speech: { enabled: true, figureVoice: true } },
+      (code) => code === 'HOST_SPEAK_SILENT' || code.startsWith('TTS_CONTROL_') || code === 'SERVICE_REQUIRED' || code === 'VOICE_NOT_FOUND',
+      () => { skip.afterVoiceIdle++ },
+      () => '；没有系统语音',
+      () => {},
+      async () => { calls.push('snapshot') },
+    )
+    return { api, calls, states, skip }
+  }
+  const figureArg = { figure: { packId: 'p1', figureId: 'f1' } }
+
+  {
+    const h = playHarness(['silent', 'ok'])
+    await h.api.playBubble('s', 'A', '文字', (s, c) => h.states.push([s, c]), null, figureArg)
+    ok('人物没声→第二档通用声音出声', h.calls.join(',') === 'point:figure,speak,restore,speak', h.calls.join(','))
+    ok('第二档成功就不再退到系统语音', h.skip.pointSystemVoice === 0)
+    ok('最终算 done', h.states[h.states.length - 1][0] === 'done', JSON.stringify(h.states))
+  }
+  {
+    const h = playHarness(['silent', 'silent', 'ok'])
+    await h.api.playBubble('s', 'A', '文字', (s, c) => h.states.push([s, c]), null, figureArg)
+    ok('两档都哑→第三档系统默认语音', h.calls.join(',') === 'point:figure,speak,restore,speak,point:system,speak,restore', h.calls.join(','))
+    ok('第三档也还原回基准', h.skip.restoreGeneralVoice === 2)
+    ok('第三档出声算 done', h.states[h.states.length - 1][0] === 'done')
+  }
+  {
+    const h = playHarness(['silent', 'silent', 'silent'])
+    await h.api.playBubble('s', 'A', '文字', (s, c) => h.states.push([s, c]), null, figureArg)
+    const last = h.states[h.states.length - 1]
+    ok('三档全哑才是 novoice', last[0] === 'novoice', JSON.stringify(last))
+    ok('novoice 带可读原因（含系统语音提示）', String(last[1]).includes('HOST_SPEAK_SILENT'), String(last[1]))
+  }
+  {
+    const h = playHarness([{ code: 'SERVICE_REQUIRED' }, 'ok'])
+    await h.api.playBubble('s', 'A', '文字', (s, c) => h.states.push([s, c]), null, figureArg)
+    ok('后端没配好（SERVICE_REQUIRED）也往下退', h.calls.join(',') === 'point:figure,speak,restore,speak', h.calls.join(','))
+  }
+  {
+    const h = playHarness([{ code: 'BOOM' }])
+    await h.api.playBubble('s', 'A', '文字', (s, c) => h.states.push([s, c]), null, figureArg)
+    ok('接口类错误不重试', h.calls.join(',') === 'point:figure,speak', h.calls.join(','))
+    ok('接口类错误报 error 且带码', h.states[h.states.length - 1][1] === 'BOOM', JSON.stringify(h.states))
+  }
+  ok('系统默认语音＝把通用声音指到 null', src.includes('ttsControl(\'setReading\', { general: { figure: null } })'))
+
+  {
+    // 没有人物绑定：通用声音本身哑（比如基准选了个坏掉的人物）→ 退系统默认语音
+    const h = playHarness(['silent', 'ok'])
+    await h.api.playBubble('s', 'A', '文字', (s, c) => h.states.push([s, c]), null, null)
+    ok('通用声音哑了也能退到系统语音', h.calls.join(',') === 'speak,snapshot,point:system,speak,restore', h.calls.join(','))
+    ok('退档后算 done', h.states[h.states.length - 1][0] === 'done')
+  }
+  {
+    // 指到 null 之后还能还原：currentKey='system' 与读回的空串要能对上
+    const e = harness()
+    await e.api.pointGeneralVoice(figure)
+    await e.api.pointSystemVoice()
+    await e.api.restoreGeneralVoice()
+    ok('系统语音档位也能还原回基准', lastSet(e.calls).args.general.figure.figureId === 'f0', JSON.stringify(lastSet(e.calls).args))
+  }
+
   ok('设置页有「通用声音」下拉', src.includes("bl-lib-select bl-base-voice") && src.includes("h('span', null, '通用声音')"))
   ok('选完立刻调用 setBaseVoice', src.includes('setBaseVoice(figure)'))
   ok('声音列表走公开口 readingVoices', src.includes('ui.readingVoices'))

@@ -133,6 +133,8 @@ DSHT 的酒馆插件就是 `profile-data/tavern/data/plugins/<文件夹>` 下的
 
 并发上有两条硬规矩：所有 `setReading` 都走同一条队列（朗读切换与面板写入永不交错）；还原前先读现值，只在"现值仍是我们指上去的那个人物"时才写回 —— 期间别人改过就跳过，不抢写。
 
+**念不出来时怎么退（0.4.3）**：一次朗读按三档退，哪一档出声就用哪一档——① 说话人的人物音色 → ② 设置页选的通用声音 → ③ 系统默认语音（把通用声音指到 `null`，走浏览器语音，不经任何配音后端，因此一定能出声）。只有「这句没出声」类错误才退档（`HOST_SPEAK_SILENT`、`SERVICE_REQUIRED`、`VOICE_NOT_FOUND`、`VOICE_UNSET`、`SERVICE_OFFLINE`、`TTS_CONTROL_*` 等）；参数/鉴权类错误不重试，直接把错误码写进按钮 `title`。三档全哑才标 `novoice`。整条链共用一条队列，念完仍按上面的规矩还原（指到 `null` 也记得住原值）。
+
 ## 设置面板里怎么绑人
 
 1. 「刷新包列表」→ 下拉选包 →「载入人物」（`listPackSummaries` + `getPackSnapshot`）。
