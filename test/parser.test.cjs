@@ -34,65 +34,88 @@ const { parseBubbleLine, splitBlock, hasMarker, mergeConfig, colorFor } = loaded
 const results = []
 const ok = (label, pass, detail) => results.push({ label, pass, detail })
 
-// 1. 四段全必填：译文在前，台词在后
-const full = parseBubbleLine('【露娜】（捋了下鬓发）「你终于醒了。」「醒了？已经这个时辰了。」')
-ok('四段齐全（译文在前）', full && full.name === '露娜' && full.action === '捋了下鬓发'
-  && full.translation === '你终于醒了。' && full.text === '醒了？已经这个时辰了。', JSON.stringify(full))
+// 1. 五种合法形态（严格形态：段与段紧挨着，只允许空格/制表符）
+const form1 = parseBubbleLine('【露娜】（捋了下鬓发）〈ココハ…ドコナノ…？〉「这儿…是哪儿呀…」')
+ok('形态1 动作+译文+台词', form1 && form1.action === '捋了下鬓发'
+  && form1.translation === 'ココハ…ドコナノ…？' && form1.text === '这儿…是哪儿呀…', JSON.stringify(form1))
 
-// 1b. 四段原始写法全部保留（供原样展示）
-ok('四段 raw 保留', full && full.raw
-  && full.raw.name === '【露娜】'
-  && full.raw.action === '（捋了下鬓发）'
-  && full.raw.translation === '「你终于醒了。」'
-  && full.raw.text === '「醒了？已经这个时辰了。」', full && JSON.stringify(full.raw))
+const form2 = parseBubbleLine('【露娜】〈ココハ…ドコナノ…？〉（捋了下鬓发）「这儿…是哪儿呀…」')
+ok('形态2 译文+动作+台词', form2 && form2.action === '捋了下鬓发'
+  && form2.translation === 'ココハ…ドコナノ…？' && form2.text === '这儿…是哪儿呀…', JSON.stringify(form2))
 
-// 2. 缺动作 → 不是气泡
-ok('缺动作→不是气泡', parseBubbleLine('【露娜】「你终于醒了。」「醒了。」') === null, '')
+const form3 = parseBubbleLine('【露娜】〈ココハ…ドコナノ…？〉「这儿…是哪儿呀…」')
+ok('形态3 译文+台词', form3 && form3.action === '' && form3.translation === 'ココハ…ドコナノ…？'
+  && form3.text === '这儿…是哪儿呀…', JSON.stringify(form3))
 
-// 3. 没有〈〉的两段式（动作 + 台词）也是气泡：翻译可省，译文留空
-const plain = parseBubbleLine('【Luna】（看着时音本体，嘴角弯起一丝笑意）「那我就先看看你的特别之处吧。」')
-ok('两段式→气泡且译文为空', plain && plain.action === '看着时音本体，嘴角弯起一丝笑意'
-  && plain.translation === '' && plain.text === '那我就先看看你的特别之处吧。', JSON.stringify(plain))
+const form4 = parseBubbleLine('【Luna】（看着时音本体，嘴角弯起一丝笑意）「那我就先看看你的独特之处吧。」')
+ok('形态4 动作+台词', form4 && form4.action === '看着时音本体，嘴角弯起一丝笑意'
+  && form4.translation === '' && form4.text === '那我就先看看你的独特之处吧。', JSON.stringify(form4))
 
-// 4. 缺动作 → 不是气泡（动作是唯一不可省的段落）
-ok('缺动作→不是气泡', parseBubbleLine('【露娜】「醒了。」') === null, '')
+const form5 = parseBubbleLine('【露娜】「醒了？」')
+ok('形态5 纯台词', form5 && form5.action === '' && form5.translation === '' && form5.text === '醒了？', JSON.stringify(form5))
 
-// 5. 空括号 / 空引号 → 不是气泡
-ok('空动作值→不是气泡', parseBubbleLine('【露娜】（）「你终于醒了。」「醒了。」') === null, '')
-ok('空台词值→不是气泡', parseBubbleLine('【露娜】（动作）「译文」「」') === null, '')
-ok('空译文值→不是气泡', parseBubbleLine('【露娜】（动作）「」「台词」') === null, '')
-ok('三段式但台词空→不是气泡', parseBubbleLine('【露娜】（动作）〈译文〉「」') === null, '')
+// 1b. 四段原始写法按原顺序保留，供原样回写
+ok('raw 保留（形态1）', form1 && form1.raw.name === '【露娜】' && form1.raw.action === '（捋了下鬓发）'
+  && form1.raw.translation === '〈ココハ…ドコナノ…？〉' && form1.raw.text === '「这儿…是哪儿呀…」', JSON.stringify(form1 && form1.raw))
+ok('raw 保留（形态2 译文在前）', form2 && form2.raw.translation === '〈ココハ…ドコナノ…？〉'
+  && form2.raw.action === '（捋了下鬓发）', JSON.stringify(form2 && form2.raw))
 
-// 6. 四段之后还有字 → 不是气泡（不吞正文）
-ok('尾随正文→不是气泡', parseBubbleLine('【露娜】（动作）「译文」「台词」然后再说话') === null, '')
+// 2. 段间只容忍空格 / 制表符，别的字符都不算气泡
+ok('段间空格仍认', (parseBubbleLine('【露娜】（抬眼） 〈译〉「台词」') || {}).text === '台词', '')
+ok('段间逗号→不是气泡', parseBubbleLine('【露娜】（抬眼），〈译〉「台词」') === null, '')
 
-// 7. 名字含句读 / 名字里再出现【 / 过长 → 不是气泡
-ok('括号内带句读→不是气泡', parseBubbleLine('【注意，这里有问题】（动作）「译文」「台词」') === null, '')
-ok('名字里再出现【→不是气泡', parseBubbleLine('【露娜【】（动作）「译文」「台词」') === null, '')
-ok('超长名字→不是气泡', parseBubbleLine('【' + '很'.repeat(20) + '】（动作）「译文」「台词」') === null, '')
+// 3. 括号族收窄：只认 （）〈〉「」
+ok('半角圆括号→不是气泡', parseBubbleLine('【露娜】(抬手)「台词」') === null, '')
+ok('方头括号当译文→不是气泡', parseBubbleLine('【露娜】（抬手）〔キコエル〕「台词」') === null, '')
+ok('『』当台词→不是气泡', parseBubbleLine('【露娜】（抬手）『台词』') === null, '')
+ok('两组「」当译文→不是气泡', parseBubbleLine('【凯尔】（递水）「ミズヲノンデ」「台词」') === null, '')
 
-// 8. 半角括号与『』也认
-const half = parseBubbleLine('【露娜】(轻轻捻起裙角)『她一直在等您。』『……她一直在等您。』')
-ok('半角括号+『』', half && half.action === '轻轻捻起裙角' && half.translation === '她一直在等您。' && half.text === '……她一直在等您。', JSON.stringify(half))
+// 4. 段的数量与顺序
+ok('两个动作段→不是气泡', parseBubbleLine('【露娜】（抬手）（又抬手）「台词」') === null, '')
+ok('两个译文段→不是气泡', parseBubbleLine('【露娜】〈甲〉〈乙〉「台词」') === null, '')
+ok('台词之后再来动作→不是气泡', parseBubbleLine('【露娜】「台词」（抬手）') === null, '')
 
-// 9. 动作原样保留，不清洗任何装饰字符
-const raw = parseBubbleLine('【露娜】（*捋了下鬓发*）「你终于醒了。」「醒了。」')
-ok('动作原样保留', raw && raw.action === '*捋了下鬓发*', JSON.stringify(raw))
+// 5. 空段 / 未闭合 / 尾随
+ok('空动作→不是气泡', parseBubbleLine('【露娜】（）「台词」') === null, '')
+ok('空译文→不是气泡', parseBubbleLine('【露娜】〈〉「台词」') === null, '')
+ok('空台词→不是气泡', parseBubbleLine('【露娜】（抬手）「」') === null, '')
+ok('台词未闭合→不是气泡', parseBubbleLine('【露娜】（抬手）「台词') === null, '')
+ok('动作未闭合→不是气泡（不再猜最后一个闭符）', parseBubbleLine('【露娜】（抬手「台词」') === null, '')
+ok('台词后还有字→不是气泡', parseBubbleLine('【露娜】（抬手）「台词」然后再说话') === null, '')
 
-// 10. 混合块拆分
-const blocks = splitBlock('天色沉下去。\n【露娜】（抬眼）「醒了吗？」「醒了？」\n她转过身。\n【樱】（低头）「嗯。」「嗯。」')
-ok('混合块=2气泡2段', blocks.filter(x => x.kind === 'bubble').length === 2, JSON.stringify(blocks.map(x => x.kind)))
+// 6. 名字规则
+ok('名字带句读→不是气泡', parseBubbleLine('【注意，这里有问题】（抬手）「台词」') === null, '')
+ok('名字里再出现【→不是气泡', parseBubbleLine('【露娜【】（抬手）「台词」') === null, '')
+ok('超长名字→不是气泡', parseBubbleLine('【' + '很'.repeat(20) + '】（抬手）「台词」') === null, '')
 
-// 11. html 围栏
-const withFence = splitBlock('前文\n```html\n<div>x</div>\n```\n【露娜】（动作）「好。」「好。」')
+// 7. 括号内任意嵌套、任意字符都不影响结构判定
+const nestAction = parseBubbleLine('【露娜】（他笑了（歪了歪头），又把手收回去）「好了。」')
+ok('动作内嵌套括号', nestAction && nestAction.action === '他笑了（歪了歪头），又把手收回去', JSON.stringify(nestAction))
+const nestQuote = parseBubbleLine('【露娜】（偏头）「他刚才说「别碰那个」，你听见了吗？」')
+ok('台词内嵌套「」', nestQuote && nestQuote.text === '他刚才说「别碰那个」，你听见了吗？', JSON.stringify(nestQuote))
+const allMarks = parseBubbleLine('【露娜】（敲了敲屏幕）「把『那个』放进〈这个〉（括号）里，再说『SOS』」')
+ok('台词内混用括号与引号', allMarks && allMarks.text === '把『那个』放进〈这个〉（括号）里，再说『SOS』', JSON.stringify(allMarks))
+const withStar = parseBubbleLine('【露娜】（*捋了下鬓发*）〈キミ〉「你终于醒了。」')
+ok('动作里的星号原样保留', withStar && withStar.action === '*捋了下鬓发*', JSON.stringify(withStar))
+const dubQuote = parseBubbleLine('【时音本体】（声音轻轻的）〈Datte, kimi no koe ga "kikoeru" yō na〉「因为呀…」')
+ok('译文里的英文引号不影响', dubQuote && dubQuote.translation.includes('"kikoeru"'), dubQuote && dubQuote.translation)
+const actionTab = parseBubbleLine('【露娜】（抬手）〈キミ〉「台词」   ')
+ok('行尾空白不影响', actionTab && actionTab.text === '台词', '')
+
+// 8. 混合块拆分：旁白与气泡混排，气泡行按行识别
+const blocks = splitBlock('天色沉下去。\n【露娜】（抬眼）〈キミ〉「醒了吗？」\n她转过身。\n【樱】（低头）「嗯。」')
+ok('混合块=2气泡2段', blocks.filter(x => x.kind === 'bubble').length === 2 && blocks.filter(x => x.kind === 'text').length === 2, JSON.stringify(blocks.map(x => x.kind)))
+
+// 9. html 围栏
+const withFence = splitBlock('前文\n```html\n<div>x</div>\n```\n【露娜】（动作）「好。」')
 ok('html围栏单独成块', withFence.some(x => x.kind === 'html') && withFence.some(x => x.kind === 'bubble'), JSON.stringify(withFence.map(x => x.kind)))
 
-// 12. 围栏里的【】不该变气泡
-const fenceOnly = splitBlock('```html\n【露娜】（动作）「译文」「台词」\n```')
+// 10. 围栏里的【】不该变气泡
+const fenceOnly = splitBlock('```html\n【露娜】（动作）「台词」\n```')
 ok('围栏内不解析气泡', fenceOnly.length === 1 && fenceOnly[0].kind === 'html', JSON.stringify(fenceOnly))
 
-// 13. hasMarker
-ok('hasMarker 正例', hasMarker([{ kind: 'text', text: '【露娜】（动作）「译文」「台词」' }]) === true, '')
+// 11. hasMarker
+ok('hasMarker 正例（带译文段）', hasMarker([{ kind: 'text', text: '【露娜】（动作）〈キミ〉「台词」' }]) === true, '')
 ok('hasMarker 反例', hasMarker([{ kind: 'text', text: '普通叙述，没有标记。' }]) === false, '')
 
 // 14. 颜色稳定（照抄 ink 的 FNV-1a + speakerColor）
@@ -135,16 +158,6 @@ ok('索引按名字命中', (figureRowOf('露娜') || {}).figureId === 'f1', '')
 ok('索引按别名命中（大小写无关）', (figureRowOf('luna') || {}).figureId === 'f1', '')
 ok('索引未命中返回 null', figureRowOf('不存在的人') === null, '')
 
-// 18. 读音换成〔〕：新写法能解析，旧的成对「」仍兼容，单独一对话不算气泡
-parsed = parseBubbleLine('【露娜】（抬眼）〔ココハ…ドコナノ…？〕「这儿…是哪儿呀…」')
-ok('〔〕读音能解析', !!parsed && parsed.translation === 'ココハ…ドコナノ…？' && parsed.text === '这儿…是哪儿呀…', JSON.stringify(parsed || null).slice(0, 80))
-ok('〔〕原文保留', !!parsed && parsed.raw.translation === '〔ココハ…ドコナノ…？〕', parsed && parsed.raw.translation)
-ok('旧的两组「」仍可解析', (parseBubbleLine('【凯尔】（递水）「ミズヲノンデ」「先喝口水吧」') || {}).translation === 'ミズヲノンデ', '')
-// 只有一组「」是合法的两段式（台词本身），念的就是它
-ok('只有一组「」＝两段式台词', (parseBubbleLine('【凯尔】（递水）「先喝口水吧」') || {}).text === '先喝口水吧', '')
-ok('只有一组〔〕也不算气泡', parseBubbleLine('【凯尔】（递水）〔ミズヲノンデ〕') === null, '')
-ok('〔〕与「」混用能解析', (parseBubbleLine('【露娜】（偏头）〔キコエル？〕「听得见吗？」') || {}).text === '听得见吗？', '')
-
 // 19. 段内出现任何引号/括号都算内容，不影响结构判定（旧版会把整行判死）
 const nestedBracket = parseBubbleLine('【时音本体】（声音轻轻的）〈Datte, kimi no koe ga "kikoeru" yō na...〉「因为呀…人家也想有个能『听见你』的东西嘛。」')
 ok('台词内『』不影响解析', !!nestedBracket && nestedBracket.text === '因为呀…人家也想有个能『听见你』的东西嘛。', JSON.stringify(nestedBracket || null).slice(0, 120))
@@ -172,6 +185,9 @@ ok('超长配音（>200字）能解析', !!longDub && longDub.translation.length
 // 21. 结构真的不完整时仍然不误判（不能因为放宽就把正文吞成气泡）
 ok('台词未闭合→不是气泡', parseBubbleLine('【露娜】（动作）「没有闭合') === null, '')
 ok('动作未闭合→不是气泡', parseBubbleLine('【露娜】（没有闭合「台词」') === null, '')
+
+// 22. 连续两次取同一行结果稳定（解析器无状态残留）
+ok('同输入两次结果一致', JSON.stringify(parseBubbleLine('【露娜】（抬手）〈キミ〉「台词」')) === JSON.stringify(parseBubbleLine('【露娜】（抬手）〈キミ〉「台词」')), '')
 
 const passed = results.filter(r => r.pass).length
 for (const r of results) console.log((r.pass ? 'PASS' : 'FAIL') + '  ' + r.label + (r.detail ? '  ::  ' + r.detail : ''))

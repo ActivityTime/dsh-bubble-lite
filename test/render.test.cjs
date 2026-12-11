@@ -132,7 +132,7 @@ function makeCtx(tavernUi) {
 
 const BLOCKS = [{
   kind: 'text',
-  text: '夜色压下来，走廊尽头只剩一盏灯。\n【露娜】（推了推鬓发）「你终于醒了。」「醒了？已经这个时辰了。」',
+  text: '夜色压下来，走廊尽头只剩一盏灯。\n【露娜】（推了推鬓发）〈你终于醒了。〉「醒了？已经这个时辰了。」',
 }]
 const nodeProps = (extra) => ({ node: { data: { blocks: BLOCKS, status: 'done' } }, sessionId: 's1', ...(extra || {}) })
 
@@ -196,7 +196,7 @@ async function caseEnabled() {
   ok('动作行原样保留（）', flat.indexOf('（推了推鬓发）') >= 0, '')
   ok('台词原样保留「」', flat.indexOf('「醒了？已经这个时辰了。」') >= 0, '')
   // 译文行仍以小字挂在台词下方（可折叠），不删不改。
-  ok('译文行原样保留「」', flat.indexOf('「你终于醒了。」') >= 0, flat.slice(0, 120))
+  ok('译文行原样保留〈〉', flat.indexOf('〈你终于醒了。〉') >= 0, flat.slice(0, 160))
   const voiceNode = bodyKids
     .filter((k) => k && k.props && Array.isArray(k.props.children))
     .flatMap((k) => k.props.children)
@@ -258,7 +258,7 @@ async function caseHtmlSandbox() {
   await renderOnce(ours)
   const out = ours.component({ node: { data: { blocks: [{
     kind: 'text',
-    text: '【露娜】（推了推鬓发）「你终于醒了。」「醒了？已经这个时辰了。」\n```html\n<p>hi</p>\n```',
+    text: '【露娜】（推了推鬓发）〈你终于醒了。〉「醒了？已经这个时辰了。」\n```html\n<p>hi</p>\n```',
   }], status: 'done' } }, sessionId: 's1' })
   const kids = out && out.props && (Array.isArray(out.props.children) ? out.props.children : [out.props.children]) || []
   const htmlNode = kids.find((k) => k && typeof k.type === 'function' && /HtmlBlock/.test(k.type.name || ''))
@@ -307,12 +307,12 @@ async function caseDomLayer() {
   const now = bubblePayload(NEW_LINE)
   ok('〈〉新写法解析', !!now && now.translation === 'キミ、ダイジョウブ？' && now.text === '你没事吧？' && now.name === '露娜', JSON.stringify(now || null))
   const old = bubblePayload(OLD_LINE)
-  ok('旧的两组「」仍兼容', !!old && old.translation === 'キミ、ダイジョウブ？' && old.text === '你没事吧？', JSON.stringify(old || null))
+  ok('旧的两组「」不再算气泡（严格形态）', old === null, JSON.stringify(old || null))
   ok('旁白不算气泡', bubblePayload('热浪从窗洞扑下来，把空气烤得发皱。') === null, '')
   // 两段式（动作 + 台词）也算：译文为空，气泡照建，只是没有「译」胶囊
 const plain = bubblePayload('【阿诚】（皱眉）「你没事吧？」')
 ok('两段式照样成气泡且译文为空', !!plain && plain.translation === '' && plain.text === '你没事吧？', JSON.stringify(plain))
-ok('缺动作就真不算气泡', bubblePayload('【阿诚】「你没事吧？」') === null, '')
+ok('纯台词也成气泡（形态5）', (bubblePayload('【阿诚】「你没事吧？」') || {}).text === '你没事吧？', '')
   ok('四段之后多字不算气泡', bubblePayload(NEW_LINE + '（旁白）') === null, '')
 }
 ;(async () => {
