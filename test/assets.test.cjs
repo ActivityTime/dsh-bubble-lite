@@ -78,6 +78,36 @@ ok('buildBubble 走统一入口 figureForName', src.includes('const figure = fig
 ok('朗读回查也走同一个入口', /const row2 = figureForName\(name\)/.test(src))
 ok('面板给出「未绑定时」开关', src.includes('不用素材（只认绑定）') && src.includes('按同名/别名自动匹配'))
 
+// ── 绑定去重：别名撞车不许并成一条（「只能加入 2 个」的那个 bug）──────────────
+const upsertBlock = between('const upsert = (state, entry, label) => {', 'const bind = () => {')
+const makeUpsert = new Function('nameKey', upsertBlock + '\nreturn upsert')
+const upsert = makeUpsert((v) => String(v == null ? '' : v).normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim())
+
+const start = { characters: [] }
+const luna = { packId: 'pA', figureId: 'fL', aliases: ['Luna', 'dafeiyu'] }
+const verd = { packId: 'pB', figureId: 'fV', aliases: ['Verdoria', 'dafeiyu'] }
+const pig = { packId: 'pC', figureId: 'fP', aliases: ['dafeiyu'] }
+let st = upsert(start, luna, '露娜')
+st = upsert(st, verd, '翠寰')
+st = upsert(st, pig, '大肥猪')
+ok('三个人共用别名也能各自成条', st.characters.length === 3, 'n=' + st.characters.length + ' → ' + st.characters.map((c) => c.name).join(','))
+ok('三条各自的 figure 没被覆盖', st.characters.map((c) => c.figure.figureId).join(',') === 'fL,fV,fP')
+ok('先占的别名不会被后来者重复挂上', st.characters.filter((c) => (c.aliases || []).includes('dafeiyu')).length === 1,
+  JSON.stringify(st.characters.map((c) => [c.name, c.aliases])))
+ok('撞车别名不影响自己的主名', st.characters.map((c) => c.name).join(',') === '露娜,翠寰,大肥猪')
+
+// 同一个 figure 换叫法：合并、名字不被改掉、新叫法进别名
+let st2 = upsert(start, luna, '露娜')
+st2 = upsert(st2, luna, 'Luna')
+ok('同一个素材换叫法只留一条', st2.characters.length === 1, 'n=' + st2.characters.length)
+ok('同一个素材合并时保留原气泡名', st2.characters[0].name === '露娜', st2.characters[0].name)
+ok('新叫法落进别名', (st2.characters[0].aliases || []).includes('Luna'))
+
+// 同一个气泡名换素材：改名 + 换 figure，不新增
+let st3 = upsert(start, luna, '露娜')
+st3 = upsert(st3, verd, '露娜')
+ok('同名换素材是替换不是新增', st3.characters.length === 1 && st3.characters[0].figure.figureId === 'fV', JSON.stringify(st3.characters.map((c) => [c.name, c.figure.figureId])))
+
 // ── 头像 URL：曾经把完整 URL 又当成 hash 拼了一次 ─────────────────────────
 ok('buildBubble 不再把 URL 当 hash 二次拼装', !src.includes('thumbnailUrl(figure.packId, hash'))
 ok('buildBubble 直接用现成地址', src.includes('img.src = portraitUrl'))
@@ -87,7 +117,7 @@ ok('describeFigure 同时给出 hash', src.includes('avatarHash: hash,'))
 // ── 面板：合并与重扫 ──────────────────────────────────────────────────────
 ok('upsert 会带上头像地址', /if \(entry\.avatar\) binding\.avatar = entry\.avatar/.test(src))
 ok('upsert 别名取并集（最多 12 条）', src.includes('aliases.slice(0, 12)'))
-ok('upsert 按归一后的名字判重', src.includes('const keys = new Set(words.map(nameKey))'))
+ok('upsert 按归一后的名字判重', src.includes('const labelKey = nameKey(label)') && src.includes('const keyOf = (c) =>'))
 ok('读包列表后会让名字索引重扫', src.includes('dropFigureIndex()'))
 ok('重扫会清空并允许重建', src.includes('figureIndexPromise = null') && src.includes('figureLoose.clear()'))
 ok('素材项缺名字时退到别名', src.includes('function personLabel(entry)') && src.includes('setNameInput(personLabel(entry))'))
