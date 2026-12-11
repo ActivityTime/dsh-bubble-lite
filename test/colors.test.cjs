@@ -169,6 +169,29 @@ ok('渲染签名带上三级颜色表（否则改了不重画）',
   ok('取色链对绑定色也做同一套清洗',
     src.includes('const bound = cleanAssetColor(character && character.color)')
     && src.includes('const asset = cleanAssetColor(figure && figure.color)'))
+  // 手动新建的空壳 figure（宿主给的默认名「新人物」）：json 里只有 appearance/emotions/outfits/recall，
+  // 没有 name、没有 aliases、没有 imageColor/autoColor —— 这就是「没配置颜色」的真实形态。
+  const shell = {
+    id: 'ed1452e6-7f8e-4f87-a6fa-b8bb83bb006a',
+    appearance: 'sprite',
+    emotions: [{ id: 'calm' }],
+    outfits: [{ defaultEmotion: 'calm', enabled: true, key: 'default', label: '默认' }],
+    recall: { mode: 'keyword' },
+    schemaVersion: 2,
+  }
+  ok('空壳 figure（无任何色字段）算没设定', m.figureAssetColor(shell) === '')
+  // 只想用配音、其余都不配的人：绑定项只有 figure+voice 没有 color，颜色要落到哈希，而不是跟着素材走。
+  ok('只绑了配音的条目不会带出默认灰绿',
+    m.resolveColor('新人物', { name: '新人物', figure: { packId: 'p', figureId: 'f' }, voice: { voiceId: 'v' } }, { color: '' })
+      .startsWith('hsl('))
+  // 哨兵变量的写法容错：空白、全大写
+  ok('哨兵变量写法容错（空白/大写）',
+    m.cleanAssetColor('var( --fork-figure-fallback )') === ''
+    && m.cleanAssetColor('VAR(--FORK-FIGURE-FALLBACK)') === '')
+  // 主题若把变量写成 rgb() 形式，比较也不能漏
+  ok('rgb() 形式的默认灰绿同样算没设定',
+    m.cleanAssetColor('rgb(120, 144, 128)') === '' && m.cleanAssetColor('rgba(120,144,128,1)') === '')
+  ok('rgb() 形式的正常色仍认', m.cleanAssetColor('rgb(210, 34, 45)') === '#d2222d')
 }
 
 // ── 面板与气泡用的是同一条链 ───────────────────────────────────────────────
