@@ -178,11 +178,13 @@ const cacheBlock = between('function packSnapshot(packId) {', '// figures 可能
 let libCalls = 0
 let libRevision = 0
 let clearedVoices = 0
-const cacheApi = new Function('snapshots', 'figureMetas', 'libControl', 'clearVoiceSpecs',
+let clearedServices = 0
+const cacheApi = new Function('snapshots', 'figureMetas', 'libControl', 'clearVoiceSpecs', 'clearVoiceServices',
   cacheBlock + '\nreturn { packSnapshot, dropPackCache }')(
   new Map(), new Map(),
   async () => { libCalls += 1; libRevision += 1; return { revision: libRevision } },
-  () => { clearedVoices += 1 })
+  () => { clearedVoices += 1 },
+  () => { clearedServices += 1 })
 
 const p1 = cacheApi.packSnapshot('p1')
 const p2 = cacheApi.packSnapshot('p1')
@@ -192,6 +194,7 @@ const p3 = cacheApi.packSnapshot('p1')
 ok('丢缓存后再取会重新请求', libCalls === 2, `calls=${libCalls}`)
 ok('重新请求是新的快照 promise，不是旧缓存', p3 !== p1)
 ok('丢缓存时音色规格也一起丢（换了音色不能还念旧人）', clearedVoices === 1, `cleared=${clearedVoices}`)
+ok('丢缓存时语音服务清单也重取（改过后端默认模型要跟上）', clearedServices === 1, `cleared=${clearedServices}`)
 
 const dropBlock = between('function dropFigureIndex() {', 'function figureByKey(packId, figureId) {')
 ok('名字索引重扫时连包快照一起丢', /dropPackCache\(\)/.test(dropBlock))
