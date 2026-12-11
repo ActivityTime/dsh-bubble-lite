@@ -94,7 +94,9 @@ const mk = (bindings, mode) => makeFig(
   ok('绑定项不在索引里也能兜底', !!hit && hit.packId === 'p9' && hit.avatar === 'bound.png', JSON.stringify(hit))
 }
 ok('buildBubble 走统一入口 figureForName', src.includes('const figure = figureForName(payload.name, live)'))
-ok('朗读回查也走同一个入口', /const row2 = figureForName\(name\)/.test(src))
+// 朗读回查同样只走 figureForName，并且带这一颗气泡所属会话的配置（别用模块级 config）。
+ok('朗读回查也走同一个入口', /const row2 = figureForName\(name, live\)/.test(src)
+  && src.includes('const live = effectiveConfig(sessionId)'))
 ok('面板给出三态「未绑定时」开关', src.includes('不用素材（只认绑定）') && src.includes('绑定素材库自动匹配') && src.includes('全素材库自动匹配'))
 
 // ── 绑定去重：别名撞车不许并成一条（「只能加入 2 个」的那个 bug）──────────────

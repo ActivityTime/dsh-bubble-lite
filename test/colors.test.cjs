@@ -21,7 +21,7 @@ const colors = between('function colorParams() {', '// 照抄内置 figureInitia
 
 const api = new Function('config', [
   names, hash, colors,
-  'return { colorParams, speakerColor, colorFromTable, resolveColor, colorFor }',
+  'return { colorParams, speakerColor, colorFromTable, resolveColor, colorFor, figureAssetColor, cleanAssetColor, figureFallbackColor }',
 ].join('\n'))
 
 function make(config) {
@@ -137,8 +137,49 @@ function make(config) {
 ok('渲染签名带上三级颜色表（否则改了不重画）',
   src.includes('c.colors || null') && !src.includes('Array.isArray(c.colors) ? c.colors : []'))
 
+// ── 素材色：宿主同口径（形象色 ?? 自动色），且「默认色」当作没设定 ──────────
+{
+  const m = make({})
+  ok('素材色：只有自动色就用自动色', m.figureAssetColor({ autoColor: '#8f3639' }) === '#8f3639')
+  ok('素材色：形象色优先于自动色（与宿主 figureColor 一致）',
+    m.figureAssetColor({ imageColor: '#D2222D', autoColor: '#3253aa' }) === '#d2222d',
+    m.figureAssetColor({ imageColor: '#D2222D', autoColor: '#3253aa' }))
+  ok('素材色：形象色为空时回落自动色',
+    m.figureAssetColor({ imageColor: '', autoColor: '#8d9bcc' }) === '#8d9bcc')
+  ok('素材色：两个都空算没设定', m.figureAssetColor({ autoColor: '' }) === '')
+  ok('素材色：没有字段也算没设定', m.figureAssetColor({}) === '' && m.figureAssetColor(null) === '')
+  ok('素材色：宿主哨兵字面量算没设定',
+    m.figureAssetColor({ autoColor: 'var(--fork-figure-fallback)' }) === '')
+  ok('素材色：等于宿主默认灰绿算没设定',
+    m.figureAssetColor({ autoColor: '#789080' }) === '' && m.figureAssetColor({ autoColor: '#789080'.toUpperCase() }) === '')
+  ok('素材色：非 hex（hsl/color-mix）不当颜色用',
+    m.figureAssetColor({ autoColor: 'hsl(10 50% 50%)' }) === '')
+  // 关键联动：默认灰绿被识别成「没设定」后，取色链继续往下走，落到颜色表。
+  const withTable = make({ colors: [{ name: '露娜', color: '#111111' }] })
+  ok('默认灰绿视为没设定 → 向下取到颜色表',
+    withTable.resolveColor('露娜', null, { color: m.figureAssetColor({ autoColor: '#789080' }) }) === '#111111')
+  ok('默认灰绿视为没设定 → 向下取到绑定色',
+    withTable.resolveColor('露娜', { color: '#222222' }, { color: m.figureAssetColor({ autoColor: '#789080' }) }) === '#222222')
+  ok('真的配过的素材色仍然赢（不被颜色表抢掉）',
+    withTable.resolveColor('露娜', null, { color: m.figureAssetColor({ autoColor: '#8f3639' }) }) === '#8f3639')
+  ok('describeFigure 用 figureAssetColor 取色而不是直接读 autoColor',
+    src.includes('color: figureAssetColor(figureDoc)') && !src.includes("typeof figureDoc.autoColor === 'string'"))
+  // 存量绑定项里可能抄着旧逻辑写下的默认灰绿：它同样不许压住颜色表。
+  ok('绑定项里的默认灰绿也被清掉', m.cleanAssetColor('#789080') === '' && m.cleanAssetColor('#D2222D') === '#d2222d')
+  ok('取色链对绑定色也做同一套清洗',
+    src.includes('const bound = cleanAssetColor(character && character.color)')
+    && src.includes('const asset = cleanAssetColor(figure && figure.color)'))
+}
+
 // ── 面板与气泡用的是同一条链 ───────────────────────────────────────────────
 ok('buildBubble 把 figure 与会话一起传进取色', src.includes('resolveColor(payload.name, bound, figure, sessionId)'))
+// 同一条链的第二处（React 渲染路径）以前漏了 figure 与 sessionId：
+// figure 丢了 → 素材色永远不生效；sessionId 丢了 → 会话级颜色表永远查不到。
+ok('BubbleRow 也把素材与会话传进取色',
+  src.includes('resolveColor(item.name, boundCharacter, autoRow || null, sessionId)')
+  && !src.includes('const color = colorFor(item.name, character)'))
+ok('buildBubble 用这一局的配置找绑定（不再读模块级 config）',
+  src.includes('findCharacterIn(payload.name, live)') && !src.includes('const bound = findCharacter(payload.name)'))
 ok('面板预览用 colorFor（无素材上下文）', src.includes('colorFor(SAMPLE.name, characters[0] || null)'))
 ok('颜色表按名字而非整份配置匹配', src.includes('function colorFromTable(name, sessionId, cardId)'))
 

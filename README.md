@@ -36,7 +36,7 @@
 - **样式**：骨架直接复用原生气泡类名（`.fork-bubbles` / `.fork-bubble` / `.fork-bubble-avatar` / `.fork-bubble-body` / `.fork-bubble-head` / `.fork-bubble-name` / `.fork-bubble-mood` / `.fork-bubble-text` / `.fork-voice-button`），主题变量跟着 DSHT 皮肤走；插件只补原生没有的两样：台词行尾的「译」胶囊与展开的译文块。
 - **头像**：从素材库取。角色绑 `figure{packId,figureId}` 后自动拉该 figure 默认造型头像（`/api/dsh-asset-library/v2/thumbnail`）；`avatar` 可直接覆盖。**没绑定就不取**（见「素材解析」）。
 - **配音**：只用配音后台（dsh-tavern-tts）的标准控制面 `voiceSynthExport`。音色从素材库包的 `manifest.voiceLibrary` 里取 fish `voiceId/model`，**不经过 `openAssetPackVoice`**，因此不需要卡片配音开关、不需要 `sessionId`、不需要会话素材。
-- **稳定配色**：名字 FNV-1a 哈希落调色板；`color` 或素材库 `autoColor` 可覆盖。
+- **稳定配色**：名字 FNV-1a 哈希落调色板；素材库形象色（`imageColor`）/ 自动色（`autoColor`）或颜色表可覆盖，默认灰绿视为未配色。
 - **角色判定**：`name` / `alias` / `aliases` 任一命中；未配置的名字照样出气泡（自动色、无音色）。
 
 ## 格式（动作必填，译文可省）
@@ -183,6 +183,20 @@ DSHT 的酒馆插件就是 `profile-data/tavern/data/plugins/<文件夹>` 下的
 | `bound`（默认） | 不用素材（只认绑定） | 没绑就占位首字头像 + 名字哈希稳定色，配音退回 DSHT 原生朗读 |
 | `boundAuto` | 绑定素材库自动匹配 | **只在已绑定的那几个人里**按名字/别名双向包含匹配，命中就借用他们的 figure；永不波及全库 |
 | `auto` | 全素材库自动匹配 | 没绑也去整个素材库索引里按同名/别名匹配（旧版行为） |
+
+### 素材色怎么读（`cleanAssetColor`）
+
+素材库一个 figure 有两个色字段：`imageColor`（人物面板里手填的「形象色」）和 `autoColor`（按头像自动算的色）。
+读取口径与宿主 `bubbles.js` 一致——**先 `imageColor`，为空才用 `autoColor`**。
+
+下面几种都算「素材没给色」，取色链继续往下走（绑定色 → 颜色表 → 名字哈希兜底）：
+
+- 字段为空；
+- 值是宿主那句哨兵字面量 `var(--fork-figure-fallback)`（`dsh-bubble-quote-ink` 就是用 `FALLBACK_COLOR = 'var(--fork-figure-fallback)'` 判「这行没配过色」的）；
+- 值等于该变量的实色（本主题 `#789080`，运行时从 `getComputedStyle` 读，读不到用静态值兜底）；
+- 不是 `#rrggbb` / `#rgb`（`hsl()`、`color-mix()`、脏串——拼进 `color-mix` 会让整句失效）。
+
+绑定项里抄下来的 `color` 走同一套判定，所以历史数据里的默认灰绿也不会压住手填的颜色表。
 
 三种模式都不影响精确绑定：绑定命中永远优先。
 
