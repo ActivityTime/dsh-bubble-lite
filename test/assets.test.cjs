@@ -17,7 +17,7 @@ function between(from, to) {
 }
 
 // 把三个纯函数从源码里提出来跑，避免依赖 React/tavern 运行时。
-const block = between('function nameKey(value) {', '// 素材库改了（新增包/改名）要能重扫')
+const block = between('function nameKey(value) {', '// 素材库改了')
 const factory = new Function('figureIndex', block + '\nreturn { nameKey, looseNameKey, pushFigureIndex, figureRowOf }')
 const api = factory(new Map())
 
@@ -170,6 +170,34 @@ ok('upsert 按归一后的名字判重', src.includes('const labelKey = nameKey(
 ok('读包列表后会让名字索引重扫', src.includes('dropFigureIndex()'))
 ok('重扫会清空并允许重建', src.includes('figureIndexPromise = null') && src.includes('figureLoose.clear()'))
 ok('素材项缺名字时退到别名', src.includes('function personLabel(entry)') && src.includes('setNameInput(personLabel(entry))'))
+
+// ── 包快照缓存必须有丢弃口 ────────────────────────────────────────────────
+// 症状：改完素材库，点「刷新包列表」列表换了、包内人物/头像/音色一动不动，只能重启宿主。
+// 原因：snapshots 按 packId 缓存 promise 且永不过期；figureMetas 同理。
+const cacheBlock = between('function packSnapshot(packId) {', '// figures 可能是对象表')
+let libCalls = 0
+let libRevision = 0
+let clearedVoices = 0
+const cacheApi = new Function('snapshots', 'figureMetas', 'libControl', 'clearVoiceSpecs',
+  cacheBlock + '\nreturn { packSnapshot, dropPackCache }')(
+  new Map(), new Map(),
+  async () => { libCalls += 1; libRevision += 1; return { revision: libRevision } },
+  () => { clearedVoices += 1 })
+
+const p1 = cacheApi.packSnapshot('p1')
+const p2 = cacheApi.packSnapshot('p1')
+ok('同一个包只请求一次（渲染不打满接口）', libCalls === 1 && p1 === p2, `calls=${libCalls}`)
+cacheApi.dropPackCache()
+const p3 = cacheApi.packSnapshot('p1')
+ok('丢缓存后再取会重新请求', libCalls === 2, `calls=${libCalls}`)
+ok('重新请求是新的快照 promise，不是旧缓存', p3 !== p1)
+ok('丢缓存时音色规格也一起丢（换了音色不能还念旧人）', clearedVoices === 1, `cleared=${clearedVoices}`)
+
+const dropBlock = between('function dropFigureIndex() {', 'function figureByKey(packId, figureId) {')
+ok('名字索引重扫时连包快照一起丢', /dropPackCache\(\)/.test(dropBlock))
+ok('丢缓存同时清空人物元数据', /function dropPackCache\(\) \{[\s\S]*?snapshots\.clear\(\)[\s\S]*?figureMetas\.clear\(\)/.test(src))
+ok('刷新包列表会重读当前正在看的包', /loadFigures\(keepPack, selected && selected\.figureId\)/.test(src))
+ok('重读时保留原来选中的角色', /list\.find\(\(row\) => row\.figureId === keepFigureId\)/.test(src))
 
 let pass = 0
 for (const row of results) {
