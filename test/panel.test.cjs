@@ -176,10 +176,10 @@ const posts = () => calls.filter((c) => c.args && c.args.action === 'write')
   ok('根节点是 bl-settings', tree.type === 'div' && tree.props.className === 'bl-settings', tree.props.className)
 
   const kids = Array.isArray(tree.props.children) ? tree.props.children : [tree.props.children]
-  ok('直接子元素 9 个（标题 + 说明 + 7 个分区）', kids.length === 9, String(kids.length))
+  ok('直接子元素 10 个（标题 + 说明 + 8 个分区）', kids.length === 10, String(kids.length))
 
   const blocks = byClass(tree, 'bl-lib')
-  ok('七个分区（随机颜色单开一栏）', blocks.length === 7, String(blocks.length))
+  ok('八个分区（随机颜色、朗读各单开一栏）', blocks.length === 8, String(blocks.length))
 
   // ── 核心：没有全局保存按钮 ────────────────────────────────────────────────
   const head = kids[0]
@@ -301,6 +301,25 @@ const posts = () => calls.filter((c) => c.args && c.args.action === 'write')
   ok('配色参数搬出了角色颜色分区', walk(colorBlock, (n) => n.type === 'input' && n.props.type === 'number').length === 0, '')
   ok('颜色表有三级页签', /这一局/.test(textOf(colorBlock)) && /这张卡/.test(textOf(colorBlock)) && /全局/.test(textOf(colorBlock)), '')
   ok('颜色表有生效位置开关', /在素材后生效/.test(textOf(colorBlock)) && /在素材前生效/.test(textOf(colorBlock)), '')
+  // ── 朗读：默认念原文还是译文（气泡上 ♪ 按钮的初始值） ─────────────────────
+  {
+    const readBlock = byClass(renderTree, 'bl-lib').find((b) => /默认朗读/.test(textOf(b))) || {}
+    const readSel = walk(readBlock, (n) => n.type === 'select')[0]
+    ok('朗读分区有「默认朗读」下拉', !!readSel, '')
+    ok('默认值是译文（translation）', !!readSel && readSel.props.value === 'translation', readSel && String(readSel.props.value))
+    ok('两个选项：译文〈〉／原文「」', !!readSel && readSel.props.children.length === 2
+      && /译文/.test(textOf(readSel)) && /原文/.test(textOf(readSel)), '')
+    const before = posts().length
+    readSel.props.onChange({ target: { value: 'text' } })
+    await tick(5)
+    const hit = posts().slice(before).find((c) => c.args && c.args.action === 'write')
+    const speech = hit && hit.args.config && hit.args.config.speech
+    ok('选原文立刻保存到 speech.readText', !!speech && speech.readText === 'text', JSON.stringify(speech || null))
+    // 恢复成默认（译文），后面的用例仍按原始配置跑
+    readSel.props.onChange({ target: { value: 'translation' } })
+    await tick(5)
+  }
+
   // 点「这张卡」曾经整块面板崩掉：colorLevelKey 用了下面才声明的 cardId，撞 TDZ。
   {
     const tab = buttonByText(colorBlock, '这张卡')

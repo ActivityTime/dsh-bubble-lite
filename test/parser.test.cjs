@@ -49,16 +49,19 @@ ok('四段 raw 保留', full && full.raw
 // 2. 缺动作 → 不是气泡
 ok('缺动作→不是气泡', parseBubbleLine('【露娜】「你终于醒了。」「醒了。」') === null, '')
 
-// 3. 缺译文 → 不是气泡
-ok('缺译文→不是气泡', parseBubbleLine('【露娜】（捋了下鬓发）「醒了。」') === null, '')
+// 3. 没有〈〉的两段式（动作 + 台词）也是气泡：翻译可省，译文留空
+const plain = parseBubbleLine('【Luna】（看着时音本体，嘴角弯起一丝笑意）「那我就先看看你的特别之处吧。」')
+ok('两段式→气泡且译文为空', plain && plain.action === '看着时音本体，嘴角弯起一丝笑意'
+  && plain.translation === '' && plain.text === '那我就先看看你的特别之处吧。', JSON.stringify(plain))
 
-// 4. 缺台词 → 不是气泡
-ok('缺台词→不是气泡', parseBubbleLine('【露娜】（捋了下鬓发）「你终于醒了。」') === null, '')
+// 4. 缺动作 → 不是气泡（动作是唯一不可省的段落）
+ok('缺动作→不是气泡', parseBubbleLine('【露娜】「醒了。」') === null, '')
 
 // 5. 空括号 / 空引号 → 不是气泡
 ok('空动作值→不是气泡', parseBubbleLine('【露娜】（）「你终于醒了。」「醒了。」') === null, '')
 ok('空台词值→不是气泡', parseBubbleLine('【露娜】（动作）「译文」「」') === null, '')
 ok('空译文值→不是气泡', parseBubbleLine('【露娜】（动作）「」「台词」') === null, '')
+ok('三段式但台词空→不是气泡', parseBubbleLine('【露娜】（动作）〈译文〉「」') === null, '')
 
 // 6. 四段之后还有字 → 不是气泡（不吞正文）
 ok('尾随正文→不是气泡', parseBubbleLine('【露娜】（动作）「译文」「台词」然后再说话') === null, '')
@@ -137,7 +140,8 @@ parsed = parseBubbleLine('【露娜】（抬眼）〔ココハ…ドコナノ…
 ok('〔〕读音能解析', !!parsed && parsed.translation === 'ココハ…ドコナノ…？' && parsed.text === '这儿…是哪儿呀…', JSON.stringify(parsed || null).slice(0, 80))
 ok('〔〕原文保留', !!parsed && parsed.raw.translation === '〔ココハ…ドコナノ…？〕', parsed && parsed.raw.translation)
 ok('旧的两组「」仍可解析', (parseBubbleLine('【凯尔】（递水）「ミズヲノンデ」「先喝口水吧」') || {}).translation === 'ミズヲノンデ', '')
-ok('只有一组「」不算气泡', parseBubbleLine('【凯尔】（递水）「先喝口水吧」') === null, '')
+// 只有一组「」是合法的两段式（台词本身），念的就是它
+ok('只有一组「」＝两段式台词', (parseBubbleLine('【凯尔】（递水）「先喝口水吧」') || {}).text === '先喝口水吧', '')
 ok('只有一组〔〕也不算气泡', parseBubbleLine('【凯尔】（递水）〔ミズヲノンデ〕') === null, '')
 ok('〔〕与「」混用能解析', (parseBubbleLine('【露娜】（偏头）〔キコエル？〕「听得见吗？」') || {}).text === '听得见吗？', '')
 

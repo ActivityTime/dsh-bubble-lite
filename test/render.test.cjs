@@ -309,7 +309,10 @@ async function caseDomLayer() {
   const old = bubblePayload(OLD_LINE)
   ok('旧的两组「」仍兼容', !!old && old.translation === 'キミ、ダイジョウブ？' && old.text === '你没事吧？', JSON.stringify(old || null))
   ok('旁白不算气泡', bubblePayload('热浪从窗洞扑下来，把空气烤得发皱。') === null, '')
-  ok('缺一段不算气泡', bubblePayload('【阿诚】（皱眉）「你没事吧？」') === null, '')
+  // 两段式（动作 + 台词）也算：译文为空，气泡照建，只是没有「译」胶囊
+const plain = bubblePayload('【阿诚】（皱眉）「你没事吧？」')
+ok('两段式照样成气泡且译文为空', !!plain && plain.translation === '' && plain.text === '你没事吧？', JSON.stringify(plain))
+ok('缺动作就真不算气泡', bubblePayload('【阿诚】「你没事吧？」') === null, '')
   ok('四段之后多字不算气泡', bubblePayload(NEW_LINE + '（旁白）') === null, '')
 }
 ;(async () => {
