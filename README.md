@@ -35,6 +35,7 @@
 - **与内置气泡互斥**：内置「气泡与配音」一开就注入 `@bubble` 格式提示词，与本插件的五形态打架；**只在本插件当前会话的开关为开时**，检测到页面上出现非本插件的 `.fork-bubble` 才控制台警告一次并弹一张可关闭的提示卡（开关关掉时提示卡自动撤掉），不替用户改任何设置。
 - **会话 id**：直接读对话页容器的 `[data-conversation-session]`，不依赖任何插件视图或探针。
 - **气泡上的即时时态**：展开「译」、切换 `♪ 原/译` 都记在内存里（键＝会话＋名字＋动作＋译文＋台词），宿主重渲染或配置重画把气泡整颗重建后照样保持原态；只在本次页面生命周期内有效，刷新回默认收起。
+- **斜体**：气泡在宿主 `marked.parse` 之前就被摘走，markdown 不会作用于气泡内容。插件只补一种——**成对的单个 ASCII 星号 `*…*` 渲染成 `<em>`**，作用在动作与台词上（译文与朗读数据不动）。`_斜体_`、`**加粗**`、反引号、`2*3*4` 这类算式、`\*转义\*` 全部原样显示。
 - **样式**：骨架直接复用原生气泡类名（`.fork-bubbles` / `.fork-bubble` / `.fork-bubble-avatar` / `.fork-bubble-body` / `.fork-bubble-head` / `.fork-bubble-name` / `.fork-bubble-mood` / `.fork-bubble-text` / `.fork-voice-button`），主题变量跟着 DSHT 皮肤走；插件只补原生没有的两样：台词行尾的「译」胶囊与展开的译文块。
 - **头像**：从素材库取。角色绑 `figure{packId,figureId}` 后自动拉该 figure 默认造型头像（`/api/dsh-asset-library/v2/thumbnail`）；`avatar` 可直接覆盖。**没绑定就不取**（见「素材解析」）。
 - **配音**：只用配音后台（dsh-tavern-tts）的标准控制面 `voiceSynthExport`。音色从素材库包的 `manifest.voiceLibrary` 里取 fish `voiceId/model`，**不经过 `openAssetPackVoice`**，因此不需要卡片配音开关、不需要 `sessionId`、不需要会话素材。
