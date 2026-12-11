@@ -99,7 +99,35 @@ ok('朗读回查也走同一个入口', /const row2 = figureForName\(name, live\
   && src.includes('const live = effectiveConfig(sessionId)'))
 ok('面板给出三态「未绑定时」开关', src.includes('不用素材（只认绑定）') && src.includes('绑定素材库自动匹配') && src.includes('全素材库自动匹配'))
 
-// ── 绑定去重：别名撞车不许并成一条（「只能加入 2 个」的那个 bug）──────────────
+// ── 空头像判定（avatarHashOf） ─────────────────────────────────────────────
+// 与宿主同口径：只看启用的造型（figureAutoSource 用的是 outfits.find(o => o.enabled)），
+// 情绪先 defaultEmotion，再取第一个；全禁用就算没有头像。
+const avatarBlock = between('function avatarHashOf(figure) {', 'function thumbnailUrl(')
+const { avatarHashOf } = new Function(avatarBlock + '\nreturn { avatarHashOf }')()
+const outfit = (patch) => ({ key: 'o', enabled: true, defaultEmotion: 'calm', avatars: { calm: 'h-calm', joy: 'h-joy' }, ...patch })
+ok('启用造型按 defaultEmotion 取', avatarHashOf({ outfits: [outfit()] }) === 'h-calm')
+ok('defaultEmotion 没配就取第一个情绪', avatarHashOf({ outfits: [outfit({ defaultEmotion: '' })] }) === 'h-calm')
+ok('defaultEmotion 指向不存在的情绪时退到第一个', avatarHashOf({ outfits: [outfit({ defaultEmotion: 'nope' })] }) === 'h-calm')
+ok('多套启用时取数组里第一套（与宿主 find 顺序一致）',
+  avatarHashOf({ outfits: [outfit({ avatars: { calm: 'h1' } }), outfit({ avatars: { calm: 'h2' } })] }) === 'h1')
+ok('全部造型被禁用 = 没有头像（不借用被禁用的）',
+  avatarHashOf({ outfits: [outfit({ enabled: false })] }) === '')
+ok('缺 enabled 字段按启用算（历史/自动数据）',
+  avatarHashOf({ outfits: [{ defaultEmotion: 'calm', avatars: { calm: 'h9' } }] }) === 'h9')
+ok('avatars 是空对象也不算有头像', avatarHashOf({ outfits: [outfit({ avatars: {} })] }) === '')
+ok('头像值不是非空字符串也不算有头像',
+  avatarHashOf({ outfits: [outfit({ avatars: { calm: '' } })] }) === ''
+  && avatarHashOf({ outfits: [outfit({ avatars: { calm: null } })] }) === '')
+ok('没有任何造型 = 没有头像', avatarHashOf({ outfits: [] }) === '' && avatarHashOf({}) === '')
+// 空壳 figure（宿主新建的「新人物」）就属于这一类：有造型、没有 avatars。
+ok('手动新建的空壳（只有造型没有头像图）判为空头像',
+  avatarHashOf({ outfits: [{ defaultEmotion: 'calm', enabled: true, key: 'default', label: '默认' }] }) === '')
+// 有 hash 但缩略图 404 时，两个渲染路径都要就地降级成占位首字（不再留空框）。
+ok('DOM 路径给 img 挂了 error 兜底', /img\.addEventListener\('error', \(\) => \{\s*\n\s*img\.remove\(\)\s*\n\s*markPlaceholderAvatar\(avatar, initial, color\)/.test(src))
+ok('React 路径也走同一个占位降级', src.includes('markPlaceholderAvatar(box, initial, color)')
+  && !src.includes("onError: (e) => { e.currentTarget.style.display = 'none' }"))
+
+
 const upsertBlock = between('const upsert = (state, entry, label) => {', 'const bind = () => {')
 const makeUpsert = new Function('nameKey', upsertBlock + '\nreturn upsert')
 const upsert = makeUpsert((v) => String(v == null ? '' : v).normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim())
