@@ -145,6 +145,34 @@ ok('只有一组「」＝两段式台词', (parseBubbleLine('【凯尔】（递�
 ok('只有一组〔〕也不算气泡', parseBubbleLine('【凯尔】（递水）〔ミズヲノンデ〕') === null, '')
 ok('〔〕与「」混用能解析', (parseBubbleLine('【露娜】（偏头）〔キコエル？〕「听得见吗？」') || {}).text === '听得见吗？', '')
 
+// 19. 段内出现任何引号/括号都算内容，不影响结构判定（旧版会把整行判死）
+const nestedBracket = parseBubbleLine('【时音本体】（声音轻轻的）〈Datte, kimi no koe ga "kikoeru" yō na...〉「因为呀…人家也想有个能『听见你』的东西嘛。」')
+ok('台词内『』不影响解析', !!nestedBracket && nestedBracket.text === '因为呀…人家也想有个能『听见你』的东西嘛。', JSON.stringify(nestedBracket || null).slice(0, 120))
+ok('配音内含英文引号不影响解析', !!nestedBracket && nestedBracket.translation.includes('"kikoeru"'), nestedBracket && nestedBracket.translation)
+
+const nestedQuote = parseBubbleLine('【露娜】（偏头）「他刚才说「别碰那个」，你听见了吗？」')
+ok('台词内嵌套「」完整保留', !!nestedQuote && nestedQuote.text === '他刚才说「别碰那个」，你听见了吗？', JSON.stringify(nestedQuote || null).slice(0, 120))
+
+const mixedMarks = parseBubbleLine('【露娜】（敲了敲屏幕）「把『那个』放进〈这个〉（括号）里，再说『SOS』，看懂了吗？」')
+ok('台词内混用多种括号', !!mixedMarks && mixedMarks.text === '把『那个』放进〈这个〉（括号）里，再说『SOS』，看懂了吗？', JSON.stringify(mixedMarks || null).slice(0, 120))
+
+const nestedParen = parseBubbleLine('【露娜】（他笑了（歪了歪头），又把手收回去）「好了。」')
+ok('动作内嵌套括号', !!nestedParen && nestedParen.action === '他笑了（歪了歪头），又把手收回去', JSON.stringify(nestedParen || null).slice(0, 120))
+
+// 20. 长度不再设上限：动作 80 字、配音 200 字、台词 200 字的旧限制全部取消
+const longAction = parseBubbleLine('【露娜】（' + '缓缓抬起手，'.repeat(20) + '）「嗯。」')
+ok('超长动作（>80字）能解析', !!longAction && longAction.action.length > 100, longAction ? String(longAction.action.length) : 'null')
+
+const longText = parseBubbleLine('【露娜】（叹气）「' + '这是一段很长的台词，用来确认没有长度上限。'.repeat(20) + '」')
+ok('超长台词（>200字）能解析', !!longText && longText.text.length > 400, longText ? String(longText.text.length) : 'null')
+
+const longDub = parseBubbleLine('【露娜】（点头）〈' + 'kore wa totemo nagai serifu desu. '.repeat(10) + '〉「嗯。」')
+ok('超长配音（>200字）能解析', !!longDub && longDub.translation.length > 250, longDub ? String(longDub.translation.length) : 'null')
+
+// 21. 结构真的不完整时仍然不误判（不能因为放宽就把正文吞成气泡）
+ok('台词未闭合→不是气泡', parseBubbleLine('【露娜】（动作）「没有闭合') === null, '')
+ok('动作未闭合→不是气泡', parseBubbleLine('【露娜】（没有闭合「台词」') === null, '')
+
 const passed = results.filter(r => r.pass).length
 for (const r of results) console.log((r.pass ? 'PASS' : 'FAIL') + '  ' + r.label + (r.detail ? '  ::  ' + r.detail : ''))
 console.log(`\n${passed}/${results.length} passed`)
