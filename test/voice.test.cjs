@@ -47,6 +47,8 @@ ok('嵌套引号每段合规', nestParts.every((p) => p.length <= 200))
 ok('识别 volcengine 超长码', isTooLongError('VOLCENGINE_TEXT_TOO_LONG'))
 ok('识别通用 TOO_LONG', isTooLongError('FISH_TEXT_TOO_LONG'))
 ok('不把普通错误当超长', !isTooLongError('NO_AUDIO') && !isTooLongError('SERVICE_OFFLINE'))
+ok('长文本上的通用 400 当超长重试', isTooLongError('FISH_REQUEST_FAILED', 1200))
+ok('短文本上的通用 400 不重试', !isTooLongError('FISH_REQUEST_FAILED', 80))
 
 // ── 静态口径断言 ─────────────────────────────────────────────────────────
 ok('不再按 200 字直接拒播', !/line\.length > 200[^\n]*TEXT_TOO_LONG/.test(src))
