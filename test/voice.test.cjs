@@ -264,6 +264,12 @@ const lastSet = (calls) => [...calls].reverse().find((c) => c.method === 'setRea
   ok('列表里没有也算空，不瞎选第一项', baseVoiceOptionKey({ packId: 'pX', figureId: 'fX' }, opts) === '')
   ok('下拉真的用了这个函数', src.includes('value: baseVoiceOptionKey('))
 
+  // 浏览器朗读类素材（非 fish）哑掉时至少要说人话
+  ok('有系统语音检测', src.includes('function browserVoiceCount(') && src.includes('speechSynthesis.getVoices()'))
+  ok('没出声时带上系统语音提示', /HOST_SPEAK_SILENT'\) \{ onState\('novoice', code \+ browserVoiceHint\(\)\)/.test(src))
+  ok('设置页显示系统语音数量', src.includes('系统语音：'))
+  ok('浏览器朗读类素材点名解释了原因', src.includes('浏览器朗读') && src.includes('不经过配音后端'))
+
   // ── 输出 ──────────────────────────────────────────────────────────────
   let failed = 0
   for (const item of results) {
