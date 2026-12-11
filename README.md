@@ -38,7 +38,7 @@
 - **斜体**：气泡在宿主 `marked.parse` 之前就被摘走，markdown 不会作用于气泡内容。插件只补一种——**成对的单个 ASCII 星号 `*…*` 渲染成 `<em>`**，作用在动作与台词上（译文与朗读数据不动）。`_斜体_`、`**加粗**`、反引号、`2*3*4` 这类算式、`\*转义\*` 全部原样显示。
 - **样式**：骨架直接复用原生气泡类名（`.fork-bubbles` / `.fork-bubble` / `.fork-bubble-avatar` / `.fork-bubble-body` / `.fork-bubble-head` / `.fork-bubble-name` / `.fork-bubble-mood` / `.fork-bubble-text` / `.fork-voice-button`），主题变量跟着 DSHT 皮肤走；插件只补原生没有的两样：台词行尾的「译」胶囊与展开的译文块。
 - **头像**：从素材库取。角色绑 `figure{packId,figureId}` 后自动拉该 figure 默认造型头像（`/api/dsh-asset-library/v2/thumbnail`）；`avatar` 可直接覆盖。**没绑定就不取**（见「素材解析」）。
-- **配音**：只走宿主朗读 `tavernUi.speak`（和内置气泡同一条语音服务）。音色、提供方、发音字典、缓存都由宿主解析，插件不读素材包、不碰控制面。
+- **配音**：合成只走宿主朗读 `tavernUi.speak`（和内置气泡同一条语音服务），字典 / 提供方 / 缓存 / 切分全由宿主负责。人物音色不用开舞台：念谁的台词就把「通用声音」临时指向谁，念完还原。
 - **稳定配色**：名字 FNV-1a 哈希落调色板；素材库形象色（`imageColor`）/ 自动色（`autoColor`）或颜色表可覆盖，默认灰绿视为未配色。
 - **角色判定**：`name` / `alias` / `aliases` 任一命中；未配置的名字照样出气泡（自动色、无音色）。
 
@@ -113,17 +113,21 @@ DSHT 的酒馆插件就是 `profile-data/tavern/data/plugins/<文件夹>` 下的
 - `sessions`：会话 → 面板里设定的开关值。
 - `touched`：会话 → 在本体「本局设置」里被改过的时间戳（只用来区分「显式设过」与「还没设过」）。
 
-**朗读只有一条路：宿主语音服务**
+**朗读只有一条合成链：宿主语音服务**
 
-	avernUi.speak({ gameId, speaker, text, emotion }) → 宿主 speechForLine → domain/speech.js → 语音服务（和内置气泡那颗 ♪ 完全同一条链）。因此：
+	tavernUi.speak({ gameId, speaker, text, emotion }) → 宿主 speechForLine → domain/speech.js → 语音服务（和内置气泡那颗 ♪ 完全同一条链）。因此：
 
 - 发音字典（全局激活的那一个预设）**生效**；
 - 配音提供方由宿主路由，任意后端都行，插件不认识也不需要认识；
-- 缓存、舞台混音、播放器都由宿主负责；插件不再自建 <audio>、不再存 data URL；
-- 文本先过宿主 speechText()（剥标记、压空白、**截 1000 字**），所以插件侧按 900 一段在标点处切，逐段 speak；
-- 同一时间只读一句，新的一句打断旧的（和内置一致）；播放中再点 ♪ ＝ stopSpeech()。
+- 缓存、舞台混音、播放器都由宿主负责；插件不自建 `<audio>`、不存 data URL、不调合成接口；
+- 文本先过宿主 `speechText()`（剥标记、压空白、**截 1000 字**），所以插件侧按 900 一段在标点处切，逐段 `speak`；
+- 同一时间只读一句，新的一句打断旧的（和内置一致）；播放中再点 ♪ ＝ `stopSpeech()`。
 
-**音色由谁决定**：宿主按 speaker 解析。它优先用这张卡舞台素材包里该人物的声音（cardSpeech），而这需要舞台运行时在跑；舞台没开时统一走素材库的「通用声音」。插件不再自己读 oiceLibrary，也不再传 serviceId/model。
+**人物音色怎么来的（0.4.0）**：宿主的非舞台分支是 `figureRefLine(tts, tts.reading().general.figure)`——念的是「配音设置 › 通用声音」指向的那个素材库人物。于是插件在念某一句之前，用 **dsh-tavern-tts 自己的控制方法** `setReading` 把通用声音临时指向这句的说话人（面板里绑定的人物），念完（空闲 900ms）立刻还原；连续同一个人不来回改。合成、字典、缓存、切分仍然全在宿主里，插件只改"这一段谁的声音"。
+
+- 没绑定人物、或那个人物在配音设置里没配声音、或控制接口不可用 → 这一句**自动回落通用声音**，不会点了没声；
+- 念原文还是译文都走这条，所以「译文 + 人物音色」也能同时成立（`readingUnits` 那条路做不到，它只认原生 `@bubble` 行）；
+- 设置页「朗读 › 人物音色」可以关掉，关掉就是全员同一个嗓子，且完全不碰全局设置。
 
 ## 设置面板里怎么绑人
 
@@ -136,7 +140,7 @@ DSHT 的酒馆插件就是 `profile-data/tavern/data/plugins/<文件夹>` 下的
 | 调用 | 类型 | 依据 |
 |---|---|---|
 | `ctx.slots.inject / register / entries` | 标准 | DSH 客户端槽位服务 |
-| `ctx.inject(['ttsClient'])` | 标准 | dsh-tavern-tts seam（可选，仅 tavern 模式用） |
+| `ctx.inject(['ttsClient'])` | 已移除 | 0.3.0 起不需要句柄，合成全交宿主 |
 | `tavern.gameSettings({ title, fields, present })` | 标准 | `plugin-api-data.md:253/273`，本会话开关 + 真实显示值 |
 | `tavern.getGameSettings({ gameId })` | 标准 | 读本会话开关 |
 | `tavern.promptSection({ name, text })` | 标准 | 固定前缀那一层的官方入口 |
@@ -146,14 +150,16 @@ DSHT 的酒馆插件就是 `profile-data/tavern/data/plugins/<文件夹>` 下的
 | `tavern.readPluginData / savePluginData` | 标准 | 插件自己的数据（含卡片初值） |
 | `POST /api/dsh-asset-library/v2/control` | 公开传输面 | `listPackSummaries` / `getPackSnapshot` |
 | `GET /api/dsh-asset-library/v2/thumbnail` | 公开传输面 | `packId` + `hash` + `size`，PNG |
-| ~~POST /api/dsh-tts/v1/control~~ | 已移除 | 内部接口，0.3.0 换成 `tavernUi.speak` |
+| `POST /api/dsh-tts/v1/control`（仅 `reading` / `setReading`） | 第三方插件自有接口 | dsh-tavern-tts 设置页写的就是这两个方法；插件只借它做「这段谁的声音」，不做合成、不导出音频 |
+| ~~`/api/dsh-tts/v1/synthesis`~~ | 不使用 | 需要宿主签发的 grant，插件拿不到，试过 403 |
+| ~~`voiceSynth` / `voiceSynthExport`~~ | 不使用 | 200 字上限、不传 language（字典失效）、仅 fish 可导出 |
 | ~~POST /api/dsh-tavern/openAssetPackVoice~~ | 已移除 | 应用内 RPC，不是接口 |
 
 不注册任何事件钩子，不自建 HTTP 路由，不读会话数据、不碰卡片与内置文件，不改 DSHT 任何文件。
 
 ## 已知边界
 
-- 人物独立音色的前提是这张卡开着舞台：宿主的 `cardSpeech` 只在舞台运行时存在，舞台没开时所有台词统一走素材库「通用声音」。这是宿主接口的形状，不是插件的选择。
+- 人物音色靠「临时改通用声音」实现，所以**朗读是串行的**：一句念完才念下一句（连续点不同人物会排队，不会互相踩设置）。页面关闭时会兜底还原。
 - 长句按 900 字在标点处切段、逐段 `speak`（宿主 `speechText` 会截 1000 字）；播放中再点 ♪ 等于 `stopSpeech()`。
 - 发音字典对气泡朗读**生效**（和内置气泡同一条 `tts.synthesize` 链）。
 - 动作表情只认行首那种 `*…*` / `（…）`；正文里的星号不受影响。

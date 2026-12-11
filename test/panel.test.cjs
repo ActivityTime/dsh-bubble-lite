@@ -318,6 +318,19 @@ const posts = () => calls.filter((c) => c.args && c.args.action === 'write')
     // 恢复成默认（译文），后面的用例仍按原始配置跑
     readSel.props.onChange({ target: { value: 'translation' } })
     await tick(5)
+    // ── 人物音色：按人物切换通用声音 / 统一用通用声音 ──────────────────────
+    const figureSel = walk(readBlock, (n) => n.type === 'select')[1]
+    ok('朗读分区有「人物音色」下拉', !!figureSel, '')
+    ok('人物音色默认按人物', !!figureSel && figureSel.props.value === 'on', figureSel && String(figureSel.props.value))
+    ok('人物音色两个选项', !!figureSel && /按人物/.test(textOf(figureSel)) && /统一用通用声音/.test(textOf(figureSel)), '')
+    const beforeFigure = posts().length
+    figureSel.props.onChange({ target: { value: 'off' } })
+    await tick(5)
+    const fhit = posts().slice(beforeFigure).find((c) => c.args && c.args.action === 'write')
+    const fspeech = fhit && fhit.args.config && fhit.args.config.speech
+    ok('关掉立刻保存 figureVoice=false', !!fspeech && fspeech.figureVoice === false, JSON.stringify(fspeech || null))
+    figureSel.props.onChange({ target: { value: 'on' } })
+    await tick(5)
   }
 
   // 点「这张卡」曾经整块面板崩掉：colorLevelKey 用了下面才声明的 cardId，撞 TDZ。
