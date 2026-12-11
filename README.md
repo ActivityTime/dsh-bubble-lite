@@ -34,7 +34,7 @@
 - **渲染接入（只换台词那一段）**：**不注册 `turnView`、不注册 `textMarker`、不接管整轮正文**。用一个 `MutationObserver` 盯着页面，只在 `.dsh-tavern-story-body` 里找纯文本段落（`<p>` 或只含文本的直接子 `<div>`）；整行命中四段格式时，记下原文（`data-bl-src`）、清空该段落、在原位插入气泡；内容变化（重新生成 / 编辑 / 回退）就还原再判。旁白、列表、标题、人物卡 HTML 块、iframe、按钮一律不碰。
 - **会话 id**：直接读对话页容器的 `[data-conversation-session]`，不依赖任何插件视图或探针。
 - **样式**：骨架直接复用原生气泡类名（`.fork-bubbles` / `.fork-bubble` / `.fork-bubble-avatar` / `.fork-bubble-body` / `.fork-bubble-head` / `.fork-bubble-name` / `.fork-bubble-mood` / `.fork-bubble-text` / `.fork-voice-button`），主题变量跟着 DSHT 皮肤走；插件只补原生没有的两样：台词行尾的「译」胶囊与展开的译文块。
-- **头像**：从素材库取。角色绑 `figure{packId,figureId}` 后自动拉该 figure 默认造型头像（`/api/dsh-asset-library/v2/thumbnail`）；`avatar` 可直接覆盖。
+- **头像**：从素材库取。角色绑 `figure{packId,figureId}` 后自动拉该 figure 默认造型头像（`/api/dsh-asset-library/v2/thumbnail`）；`avatar` 可直接覆盖。**没绑定就不取**（见「素材解析」）。
 - **配音**：只用配音后台（dsh-tavern-tts）的标准控制面 `voiceSynthExport`。音色从素材库包的 `manifest.voiceLibrary` 里取 fish `voiceId/model`，**不经过 `openAssetPackVoice`**，因此不需要卡片配音开关、不需要 `sessionId`、不需要会话素材。
 - **稳定配色**：名字 FNV-1a 哈希落调色板；`color` 或素材库 `autoColor` 可覆盖。
 - **角色判定**：`name` / `alias` / `aliases` 任一命中；未配置的名字照样出气泡（自动色、无音色）。
@@ -173,8 +173,15 @@ DSHT 的酒馆插件就是 `profile-data/tavern/data/plugins/<文件夹>` 下的
 
 ## 素材解析
 
-`config.characters` 只作为**手动覆盖**。没有绑定时，按气泡行里的名字（含别名，大小写无关）
-去素材库所有 pack 的 figures 里自动匹配，命中即用该 figure 的头像与音色，无需任何卡片或会话素材。
+`config.characters` 是**唯一入口**：气泡名（`name`/`alias`/`aliases`）在面板「角色与素材」里绑定过哪个 figure，
+就用哪个 figure 的头像、素材色与音色；绑定项自带 `avatar`/`color`/`voice` 时它们优先。
+
+没绑定的名字**不碰素材库**（`appearance.figureMatch` 默认 `bound`）：头像走占位首字、颜色走名字哈希稳定色、
+配音退回 DSHT 原生朗读。要让没绑定的人也按同名/别名自动匹配，把「角色与素材 › 未绑定时」切到
+「按同名/别名自动匹配」（`figureMatch: 'auto'`，旧版行为）。
+
+> 旧版这里写着「没绑定就自动按名字匹配」，副作用是同名 NPC 会被错套成主角的头像与音色，
+> 也就是「我明明没绑，它却按素材渲染了」。0.1.5 起改为默认只认绑定。
 
 ## 外观：台词颜色与头像样式（2026-12-11）
 
