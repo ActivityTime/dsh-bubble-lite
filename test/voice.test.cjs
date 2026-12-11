@@ -18,12 +18,12 @@ function between(from, to) {
 }
 
 // ── 纯函数：切分与超长判定 ────────────────────────────────────────────────
-const block = between('const TTS_TEXT_LIMIT = 1500', 'async function speakViaTts(plan, line, opts) {')
+const block = between('const TTS_TEXT_LIMIT = 200', 'async function speakViaTts(plan, line, opts) {')
 const api = new Function(block + '\nreturn { TTS_TEXT_LIMIT, splitSpeechText, isTooLongError }')()
 
 const { splitSpeechText, isTooLongError, TTS_TEXT_LIMIT } = api
 
-ok('上限＝宿主控制面公开的 1500', TTS_TEXT_LIMIT === 1500, String(TTS_TEXT_LIMIT))
+ok('上限＝控制面 voiceSynth 的 200', TTS_TEXT_LIMIT === 200, String(TTS_TEXT_LIMIT))
 
 const short = '刻印室？为什么刻在那呀？'
 ok('短句不切', splitSpeechText(short, TTS_TEXT_LIMIT).length === 1)
@@ -37,7 +37,7 @@ ok('优先切在标点后', /[。！？!?…；;，,、]$/.test(parts[0]), parts
 
 const noMark = 'x'.repeat(2500)
 const raw = splitSpeechText(noMark, TTS_TEXT_LIMIT)
-ok('无标点时硬切', raw.length === 2 && raw[0].length === TTS_TEXT_LIMIT && raw.join('') === noMark)
+ok('无标点时硬切', raw.length === 13 && raw[0].length === TTS_TEXT_LIMIT && raw.join('') === noMark, String(raw.length))
 
 const nest = '「台词里的「内层引用」还在。」'.repeat(40)
 const nestParts = splitSpeechText(nest, 200)

@@ -123,7 +123,11 @@ DSHT 的酒馆插件就是 `profile-data/tavern/data/plugins/<文件夹>` 下的
 **提供方透明**：source 只按宿主的 `voice-schema` 读通用字段——`kind`（`voice-id` / `preset` / `reference-list`）、`provider`（提供方类型，不做枚举）、`serviceId`（可选，指定服务实例）、`model`（可选）。选服务顺序是：source 的 `serviceId` → 会话配置的 `speech.serviceId` → 控制面 `services` 里 `kind` 等于该 `provider` 的服务 → 第一个可用服务。插件不认识任何具体后端，也不写死模型；`model` 为空时**整个字段不传**，由控制面的 `params.model ?? 服务默认模型` 兜底（以前传空串会被判参数非法，报成 `SERVICE_OFFLINE`）。
 `reference-list` 这种 source 没有单一声音，单句合成用不了，会退回原生朗读。
 
-**长句**：控制面 `voiceSynth` 自己校验 `text.length <= 1500`，插件先按这个公开上限在标点处切段（切点找不到才硬切），依次合成、上一段播完再放下一段；若某个后端另有更紧的上限并返回 `*_TOO_LONG` / `INVALID_INPUT`，自动对半再切重试（最多 3 层）。不再有 200 字直接拒播。
+**长句**：我们走的控制面是 `voiceSynthExport` → 宿主 `settings.js` 的 `voiceSynth`，那里硬校验 `text.length > 200` 判 `INVALID_INPUT`（`1500` 是带缓存的 `tts.synthesize` 那条路，插件用不到）。所以先在标点处按 200 切段（切点找不到才硬切），依次合成、上一段播完再放下一段；若后端另有更紧的上限并返回 `*_TOO_LONG` / `INVALID_INPUT`，自动对半再切重试（最多 3 层）。
+
+**发音字典**：不走。`voiceSynth` 直接调提供方适配器，`readings`（全局激活的发音字典预设）只在 `tts.synthesize` 那条 `resolveUtterance` 路径里生效。也就是说气泡配音里配的读音不会被字典改写；`voice` 提示与情绪标签仍由提供方层处理。
+
+**能导出的提供方**：`voiceSynthExport` 在宿主侧限定 `kind === 'fish-audio'`，其他类型会报 `INVALID_PROVIDER`（`voiceSynth` 不带导出时任意提供方可用，但只回指标、没有音频）。
 
 ## 设置面板里怎么绑人
 
@@ -153,8 +157,9 @@ DSHT 的酒馆插件就是 `profile-data/tavern/data/plugins/<文件夹>` 下的
 
 ## 已知边界
 
-- `voiceSynthExport` 走控制面，任何已配置的语音服务都可用（fish / azure / minimax / volcengine / qwen / openai 兼容等），具体后端与计费由宿主决定；插件自带 60 条内存 data URL 缓存。
-- 配音长句按 1500 字上限分段合成、顺序播放；`reference-list` 类音色（多参考音频）不支持单句合成，退回原生朗读。
+- `voiceSynthExport` 只在 `kind === 'fish-audio'` 的服务上能拿到音频（宿主硬限定），其他提供方会 `INVALID_PROVIDER`；插件不写死后端，具体可用性由宿主配置决定。自带 60 条内存 data URL 缓存。
+- 配音长句按 200 字上限分段合成、顺序播放；`reference-list` 类音色（多参考音频）不支持单句合成，退回原生朗读。
+- 走 `voiceSynth` 这条控制面**不经过发音字典**（字典只在 `tts.synthesize` 的 `resolveUtterance` 里生效），气泡配音里配的读音不会被改写。
 - 动作表情只认行首那种 `*…*` / `（…）`；正文里的星号不受影响。
 - 优先级方向（-2 vs -1）与 `ctx.slots.entries` 是否读到原生组件，以运行时日志为准；拿不到原生条目时插件静默不注册。
 
