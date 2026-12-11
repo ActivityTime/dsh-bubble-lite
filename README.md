@@ -38,7 +38,7 @@
 - **斜体**：气泡在宿主 `marked.parse` 之前就被摘走，markdown 不会作用于气泡内容。插件只补一种——**成对的单个 ASCII 星号 `*…*` 渲染成 `<em>`**，作用在动作与台词上（译文与朗读数据不动）。`_斜体_`、`**加粗**`、反引号、`2*3*4` 这类算式、`\*转义\*` 全部原样显示。
 - **样式**：骨架直接复用原生气泡类名（`.fork-bubbles` / `.fork-bubble` / `.fork-bubble-avatar` / `.fork-bubble-body` / `.fork-bubble-head` / `.fork-bubble-name` / `.fork-bubble-mood` / `.fork-bubble-text` / `.fork-voice-button`），主题变量跟着 DSHT 皮肤走；插件只补原生没有的两样：台词行尾的「译」胶囊与展开的译文块。
 - **头像**：从素材库取。角色绑 `figure{packId,figureId}` 后自动拉该 figure 默认造型头像（`/api/dsh-asset-library/v2/thumbnail`）；`avatar` 可直接覆盖。**没绑定就不取**（见「素材解析」）。
-- **配音**：只用配音后台（dsh-tavern-tts）的标准控制面 `voiceSynthExport`。音色从素材库包的 `manifest.voiceLibrary` 里取 fish `voiceId/model`，**不经过 `openAssetPackVoice`**，因此不需要卡片配音开关、不需要 `sessionId`、不需要会话素材。
+- **配音**：只走宿主朗读 `tavernUi.speak`（和内置气泡同一条语音服务）。音色、提供方、发音字典、缓存都由宿主解析，插件不读素材包、不碰控制面。
 - **稳定配色**：名字 FNV-1a 哈希落调色板；素材库形象色（`imageColor`）/ 自动色（`autoColor`）或颜色表可覆盖，默认灰绿视为未配色。
 - **角色判定**：`name` / `alias` / `aliases` 任一命中；未配置的名字照样出气泡（自动色、无音色）。
 
@@ -113,21 +113,17 @@ DSHT 的酒馆插件就是 `profile-data/tavern/data/plugins/<文件夹>` 下的
 - `sessions`：会话 → 面板里设定的开关值。
 - `touched`：会话 → 在本体「本局设置」里被改过的时间戳（只用来区分「显式设过」与「还没设过」）。
 
-**语音解析顺序**
+**朗读只有一条路：宿主语音服务**
 
-1. `figure.packId + figure.figureId` → 包内 `voiceLibrary[figure.voice.voice].sources` 的默认 source → `voiceSynthExport`（默认，`mode=library`）。
-2. `voice{voiceId,model,serviceId}` → 直接用这组参数。
-3. `mode=tavern` → DSHT 的 `openAssetPackVoice`（只在点缀场景用；卡片配音开关关掉时会 `voice-unbound`）。
-4. `mode=tts` → 只用显式 `voice`。
+	avernUi.speak({ gameId, speaker, text, emotion }) → 宿主 speechForLine → domain/speech.js → 语音服务（和内置气泡那颗 ♪ 完全同一条链）。因此：
 
-**提供方透明**：source 只按宿主的 `voice-schema` 读通用字段——`kind`（`voice-id` / `preset` / `reference-list`）、`provider`（提供方类型，不做枚举）、`serviceId`（可选，指定服务实例）、`model`（可选）。选服务顺序是：source 的 `serviceId` → 会话配置的 `speech.serviceId` → 控制面 `services` 里 `kind` 等于该 `provider` 的服务 → 第一个可用服务。插件不认识任何具体后端，也不写死模型；`model` 为空时**整个字段不传**，由控制面的 `params.model ?? 服务默认模型` 兜底（以前传空串会被判参数非法，报成 `SERVICE_OFFLINE`）。
-`reference-list` 这种 source 没有单一声音，单句合成用不了，会退回原生朗读。
+- 发音字典（全局激活的那一个预设）**生效**；
+- 配音提供方由宿主路由，任意后端都行，插件不认识也不需要认识；
+- 缓存、舞台混音、播放器都由宿主负责；插件不再自建 <audio>、不再存 data URL；
+- 文本先过宿主 speechText()（剥标记、压空白、**截 1000 字**），所以插件侧按 900 一段在标点处切，逐段 speak；
+- 同一时间只读一句，新的一句打断旧的（和内置一致）；播放中再点 ♪ ＝ stopSpeech()。
 
-**长句**：我们走的控制面是 `voiceSynthExport` → 宿主 `settings.js` 的 `voiceSynth`，那里硬校验 `text.length > 200` 判 `INVALID_INPUT`（`1500` 是带缓存的 `tts.synthesize` 那条路，插件用不到）。所以先在标点处按 200 切段（切点找不到才硬切），依次合成、上一段播完再放下一段；若后端另有更紧的上限并返回 `*_TOO_LONG` / `INVALID_INPUT`，自动对半再切重试（最多 3 层）。
-
-**发音字典**：不走。`voiceSynth` 直接调提供方适配器，`readings`（全局激活的发音字典预设）只在 `tts.synthesize` 那条 `resolveUtterance` 路径里生效。也就是说气泡配音里配的读音不会被字典改写；`voice` 提示与情绪标签仍由提供方层处理。
-
-**能导出的提供方**：`voiceSynthExport` 在宿主侧限定 `kind === 'fish-audio'`，其他类型会报 `INVALID_PROVIDER`（`voiceSynth` 不带导出时任意提供方可用，但只回指标、没有音频）。
+**音色由谁决定**：宿主按 speaker 解析。它优先用这张卡舞台素材包里该人物的声音（cardSpeech），而这需要舞台运行时在跑；舞台没开时统一走素材库的「通用声音」。插件不再自己读 oiceLibrary，也不再传 serviceId/model。
 
 ## 设置面板里怎么绑人
 
@@ -150,16 +146,16 @@ DSHT 的酒馆插件就是 `profile-data/tavern/data/plugins/<文件夹>` 下的
 | `tavern.readPluginData / savePluginData` | 标准 | 插件自己的数据（含卡片初值） |
 | `POST /api/dsh-asset-library/v2/control` | 公开传输面 | `listPackSummaries` / `getPackSnapshot` |
 | `GET /api/dsh-asset-library/v2/thumbnail` | 公开传输面 | `packId` + `hash` + `size`，PNG |
-| `POST /api/dsh-tts/v1/control` | 标准 | `services` / `voiceSynthExport` |
-| `POST /api/dsh-tavern/openAssetPackVoice` | 应用内 RPC | 仅 `mode=tavern` |
+| ~~POST /api/dsh-tts/v1/control~~ | 已移除 | 内部接口，0.3.0 换成 `tavernUi.speak` |
+| ~~POST /api/dsh-tavern/openAssetPackVoice~~ | 已移除 | 应用内 RPC，不是接口 |
 
 不注册任何事件钩子，不自建 HTTP 路由，不读会话数据、不碰卡片与内置文件，不改 DSHT 任何文件。
 
 ## 已知边界
 
-- `voiceSynthExport` 只在 `kind === 'fish-audio'` 的服务上能拿到音频（宿主硬限定），其他提供方会 `INVALID_PROVIDER`；插件不写死后端，具体可用性由宿主配置决定。自带 60 条内存 data URL 缓存。
-- 配音长句按 200 字上限分段合成、顺序播放；`reference-list` 类音色（多参考音频）不支持单句合成，退回原生朗读。
-- 走 `voiceSynth` 这条控制面**不经过发音字典**（字典只在 `tts.synthesize` 的 `resolveUtterance` 里生效），气泡配音里配的读音不会被改写。
+- 人物独立音色的前提是这张卡开着舞台：宿主的 `cardSpeech` 只在舞台运行时存在，舞台没开时所有台词统一走素材库「通用声音」。这是宿主接口的形状，不是插件的选择。
+- 长句按 900 字在标点处切段、逐段 `speak`（宿主 `speechText` 会截 1000 字）；播放中再点 ♪ 等于 `stopSpeech()`。
+- 发音字典对气泡朗读**生效**（和内置气泡同一条 `tts.synthesize` 链）。
 - 动作表情只认行首那种 `*…*` / `（…）`；正文里的星号不受影响。
 - 优先级方向（-2 vs -1）与 `ctx.slots.entries` 是否读到原生组件，以运行时日志为准；拿不到原生条目时插件静默不注册。
 

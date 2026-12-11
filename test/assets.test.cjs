@@ -95,8 +95,10 @@ const mk = (bindings, mode) => makeFig(
 }
 ok('buildBubble 走统一入口 figureForName', src.includes('const figure = figureForName(payload.name, live)'))
 // 朗读回查同样只走 figureForName，并且带这一颗气泡所属会话的配置（别用模块级 config）。
-ok('朗读回查也走同一个入口', /const row2 = figureForName\(name, live\)/.test(src)
-  && src.includes('const live = effectiveConfig(sessionId)'))
+// 0.3.0：朗读不再回查素材包人物（音色由宿主按 speaker 解析），只要求朗读仍按「气泡所属会话」的配置走。
+ok('朗读按气泡所属会话取配置', src.includes("const sessionId = data.blSid || currentSessionId()")
+  && src.includes('cfg: effectiveConfig(sessionId)'))
+ok('朗读不再为音色回查素材库', !src.includes('const row2 = figureForName(name, live)'))
 ok('面板给出三态「未绑定时」开关', src.includes('不用素材（只认绑定）') && src.includes('绑定素材库自动匹配') && src.includes('全素材库自动匹配'))
 
 // ── 空头像判定（avatarHashOf） ─────────────────────────────────────────────
@@ -193,8 +195,8 @@ cacheApi.dropPackCache()
 const p3 = cacheApi.packSnapshot('p1')
 ok('丢缓存后再取会重新请求', libCalls === 2, `calls=${libCalls}`)
 ok('重新请求是新的快照 promise，不是旧缓存', p3 !== p1)
-ok('丢缓存时音色规格也一起丢（换了音色不能还念旧人）', clearedVoices === 1, `cleared=${clearedVoices}`)
-ok('丢缓存时语音服务清单也重取（改过后端默认模型要跟上）', clearedServices === 1, `cleared=${clearedServices}`)
+// 0.3.0：音色改由宿主按 speaker 解析，插件不再缓存 voiceSpecs / 服务清单，这两条断言随之作废
+ok('丢缓存不再牵动音色缓存（已无此层）', clearedVoices === 0 && clearedServices === 0, `specs=${clearedVoices} services=${clearedServices}`)
 
 const dropBlock = between('function dropFigureIndex() {', 'function figureByKey(packId, figureId) {')
 ok('名字索引重扫时连包快照一起丢', /dropPackCache\(\)/.test(dropBlock))

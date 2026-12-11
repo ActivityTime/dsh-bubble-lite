@@ -123,9 +123,10 @@ ok('同名同色', colorFor('露娜', null) === colorFor('露娜', null), colorF
 ok('异名异色', colorFor('露娜', null) !== colorFor('樱', null), colorFor('樱', null))
 ok('颜色是 hsl 且跨调用稳定', /^hsl\(\d+ \d+% \d+%\)$/.test(colorFor('远坂时臣', null)), colorFor('远坂时臣', null))
 
-// 15. 配置合并
-const merged = mergeConfig({ speech: { serviceId: 'fish-1' }, display: { translation: false } })
-ok('配置合并', merged.speech.serviceId === 'fish-1' && merged.display.translation === false && merged.speech.mode === 'library', JSON.stringify(merged.speech))
+// 15. 配置合并（0.3.0：speech 只剩朗读行为，音色不再由插件配置）
+const merged = mergeConfig({ speech: { mood: 'happy', readText: 'text' }, display: { translation: false } })
+ok('配置合并', merged.speech.mood === 'happy' && merged.speech.readText === 'text' && merged.display.translation === false, JSON.stringify(merged.speech))
+ok('配置合并不会凭空造出控制面字段', merged.speech.serviceId === undefined && merged.speech.mode === undefined)
 
 // 16. 委托选举：只认 options.key，且必须排在 -2 之后
 const { pickDelegateEntry, figureRowOf, pushFigureIndex, DELEGATE_PRIORITY } = loaded.__internals
