@@ -82,25 +82,32 @@ ok('fail() 有定义且带 code', /function fail\(code, message\) \{[\s\S]{0,200
 const voiceBlock = between('const TTS_CONTROL =', '// 朗读一颗气泡')
 const mkFail = (code) => Object.assign(new Error(code), { code })
 function fakeSession() { const map = new Map(); return { getItem: (k) => (map.has(k) ? map.get(k) : null), setItem: (k, v) => map.set(k, String(v)), removeItem: (k) => map.delete(k), _map: map } }
-function harness(readingReply = { general: { figure: { packId: 'p0', figureId: 'f0' } } }, failOn = null) {
+// 有状态的假控制面：setReading 真的会改变「当前通用声音」，这样"只还原自己动过的那一次"
+// （读一次比对再写）才能被真实验证，而不是靠固定回包骗过断言。
+function harness(initialFigure = { packId: 'p0', figureId: 'f0' }, failOn = null, cfg = { speech: {} }) {
   const calls = []
+  const box = { current: initialFigure }
   const fakeFetch = async (url, init) => {
     const req = JSON.parse(init.body)
     calls.push({ url, method: req.method, args: req.args })
     if (failOn && req.method === failOn) return { ok: false, status: 500, json: async () => ({}) }
-    if (req.method === 'reading') return { ok: true, json: async () => readingReply }
+    if (req.method === 'reading') return { ok: true, json: async () => ({ general: { figure: box.current }, narrator: { enabled: true, figure: null } }) }
+    if (req.method === 'setReading') box.current = (req.args && req.args.general && req.args.general.figure) || null
     return { ok: true, json: async () => ({ ok: true }) }
   }
   const ss = fakeSession()
-  const api = new Function('fetch', 'fail', 'voiceLog', 'setTimeout', 'sessionStorage', voiceBlock +
-    '\nreturn { ttsControl, figureKey, pointGeneralVoice, restoreGeneralVoice, serialVoice, afterVoiceIdle, scheduleRestoreFallback, healPinnedVoice, voiceState }')(
-    fakeFetch, mkFail, () => {}, setTimeout, ss,
+  const api = new Function('fetch', 'fail', 'voiceLog', 'setTimeout', 'sessionStorage', 'config', voiceBlock +
+    '\nreturn { ttsControl, figureKey, pointGeneralVoice, restoreGeneralVoice, setBaseVoice, baseFigureOf, serialVoice, afterVoiceIdle, scheduleRestoreFallback, healPinnedVoice, voiceState }')(
+    fakeFetch, mkFail, () => {}, setTimeout, ss, cfg,
   )
-  return { api, calls, sessionStorage: ss }
+  return { api, calls, sessionStorage: ss, box, get current() { return box.current }, setCurrent: (f) => { box.current = f } }
 }
 
 const figure = { packId: 'p1', figureId: 'f1' }
 const other = { packId: 'p2', figureId: 'f2' }
+
+// 通用声音：设置页能直接改（不开舞台也能进），并且只还原自己动过的那一次
+const lastSet = (calls) => [...calls].reverse().find((c) => c.method === 'setReading')
 
 ;(async () => {
   const a = harness()
@@ -117,8 +124,11 @@ const other = { packId: 'p2', figureId: 'f2' }
   ok('换人只写一次、不重记原值', a.calls.length === 3 && a.calls[2].args.general.figure.figureId === 'f2', String(a.calls.length))
 
   await a.api.restoreGeneralVoice()
-  ok('还原成原来的人物', a.calls[3].args.general.figure.figureId === 'f0', JSON.stringify(a.calls[3].args))
-  ok('还原后不再重复还原', (await a.api.restoreGeneralVoice(), a.calls.length === 4), String(a.calls.length))
+  const lastWrite = () => [...a.calls].reverse().find((c) => c.method === 'setReading')
+  ok('还原成原来的人物', lastWrite().args.general.figure.figureId === 'f0', JSON.stringify(lastWrite().args))
+  const afterRestore = a.calls.length
+  await a.api.restoreGeneralVoice()
+  ok('还原后不再重复还原', a.calls.length === afterRestore, String(a.calls.length))
 
   // 串行：两句并发也必须先切后念、互不穿插
   const b = harness()
@@ -128,10 +138,10 @@ const other = { packId: 'p2', figureId: 'f2' }
   ok('切换与朗读严格串行', order.join(',') === 'start:A,end:A,start:B,end:B', order.join(','))
 
   // 原值是 null（必填字段为空）时也要能还原
-  const c = harness({ general: { figure: null } })
+  const c = harness(null)
   await c.api.pointGeneralVoice(figure)
   await c.api.restoreGeneralVoice()
-  ok('原值是 null 也能还原', c.calls[2].args.general.figure === null, JSON.stringify(c.calls[2].args))
+  ok('原值是 null 也能还原', lastSet(c.calls).args.general.figure === null, JSON.stringify(lastSet(c.calls).args))
 
   // 控制接口不通 → 带码抛出，playBubble 才有机会回落
   const d = harness(undefined, 'setReading')
@@ -162,15 +172,15 @@ const other = { packId: 'p2', figureId: 'f2' }
   ok('还原后清掉标记', e.sessionStorage.getItem('dsh-bubble-lite.voice.pinned') === null)
 
   // 第二次页面：当前值已经被污染（指在某个人物上），仍要还原成第一次记下的真原值
-  const f = harness({ general: { figure: { packId: 'pX', figureId: 'fX' } } })
+  const f = harness({ packId: 'pX', figureId: 'fX' })
   f.sessionStorage.setItem('dsh-bubble-lite.voice.original', JSON.stringify({ figure: { packId: 'p0', figureId: 'f0' } }))
   await f.api.pointGeneralVoice(figure)
   ok('不把污染值当原值（不重记）', !f.calls.some((c) => c.method === 'reading'), f.calls.map((c) => c.method).join('>'))
   await f.api.restoreGeneralVoice()
-  ok('还原成记忆里的真原值', f.calls[f.calls.length - 1].args.general.figure.figureId === 'f0', JSON.stringify(f.calls[f.calls.length - 1].args))
+  ok('还原成记忆里的真原值', lastSet(f.calls).args.general.figure.figureId === 'f0', JSON.stringify(lastSet(f.calls).args))
 
   // 上次页面被关掉、没还原：开机补齐
-  const g = harness({ general: { figure: { packId: 'pX', figureId: 'fX' } } })
+  const g = harness({ packId: 'pX', figureId: 'fX' })
   g.sessionStorage.setItem('dsh-bubble-lite.voice.original', JSON.stringify({ figure: { packId: 'p0', figureId: 'f0' } }))
   g.sessionStorage.setItem('dsh-bubble-lite.voice.pinned', '1')
   await g.api.healPinnedVoice()
@@ -179,6 +189,80 @@ const other = { packId: 'p2', figureId: 'f2' }
   const h = harness()
   await h.api.healPinnedVoice()
   ok('没标记就不动设置', h.calls.length === 0, String(h.calls.length))
+
+  // ── 只还原自己动过的那一次（比较后再写） ──────────────────────────────────
+  const i = harness()
+  await i.api.pointGeneralVoice(figure)
+  // 播放期间别人（舞台 / 另一个窗口 / 用户手动）把通用声音改成了 third
+  i.setCurrent({ packId: 'p3', figureId: 'f3' })
+  const writesBefore = i.calls.filter((c) => c.method === 'setReading').length
+  await i.api.restoreGeneralVoice()
+  ok('别人动过就不覆盖（不写回原值）', i.calls.filter((c) => c.method === 'setReading').length === writesBefore, i.calls.map((c) => c.method).join('>'))
+  ok('现值仍是别人设的那个', i.current && i.current.figureId === 'f3', JSON.stringify(i.current))
+  ok('这种情况也清标记', i.sessionStorage.getItem('dsh-bubble-lite.voice.pinned') === null)
+
+  // 没人插手时照常还原
+  const j = harness()
+  await j.api.pointGeneralVoice(figure)
+  await j.api.restoreGeneralVoice()
+  ok('没人插手就正常还原', j.current && j.current.figureId === 'f0', JSON.stringify(j.current))
+
+  // ── 设置页里改「通用声音」────────────────────────────────────────────────
+  const k = harness(null)
+  await k.api.setBaseVoice(other)
+  ok('改通用声音立刻写进配音设置', lastSet(k.calls).args.general.figure.figureId === 'f2', JSON.stringify(lastSet(k.calls).args))
+  ok('新的基准记住（后面还原到这里）', k.sessionStorage.getItem('dsh-bubble-lite.voice.original').includes('f2'))
+  await k.api.pointGeneralVoice(figure)
+  await k.api.restoreGeneralVoice()
+  ok('念完还原到新基准，不是旧原值', k.current && k.current.figureId === 'f2', JSON.stringify(k.current))
+
+  // 正念着某个人物时改基准：不打断这一句，念完直接落到新基准
+  const l = harness()
+  await l.api.pointGeneralVoice(figure)
+  await l.api.setBaseVoice(other)
+  ok('播放中改基准不打断（这一句还是 f1）', l.current && l.current.figureId === 'f1', JSON.stringify(l.current))
+  await l.api.restoreGeneralVoice()
+  ok('念完落到新基准', l.current && l.current.figureId === 'f2', JSON.stringify(l.current))
+
+  // 配置里存了基准就优先用它（不必先读一次宿主现值）
+  const m = harness({ packId: 'pX', figureId: 'fX' }, null, { speech: { baseFigure: { packId: 'p7', figureId: 'f7' } } })
+  await m.api.pointGeneralVoice(figure)
+  ok('有基准就不读宿主现值', !m.calls.some((c) => c.method === 'reading'), m.calls.map((c) => c.method).join('>'))
+  await m.api.restoreGeneralVoice()
+  ok('还原到配置里的基准', m.current && m.current.figureId === 'f7', JSON.stringify(m.current))
+
+  // 「跟着宿主当前设置」= baseFigure null，还原回 null 也合法
+  const n = harness({ packId: 'p0', figureId: 'f0' }, null, { speech: { baseFigure: null } })
+  await n.api.setBaseVoice(null)
+  ok('清空基准＝跟随宿主', n.api.baseFigureOf({ speech: { baseFigure: null } }) === null)
+
+  // 并发：朗读切换与设置页改基准同时发生，写操作仍严格排队（不交错）
+  const o = harness()
+  const seq = []
+  await Promise.all([
+    o.api.serialVoice(async () => { seq.push('line'); await new Promise((r) => setTimeout(r, 20)) }),
+    o.api.setBaseVoice(other),
+    o.api.serialVoice(async () => { seq.push('line2') }),
+  ])
+  ok('设置页写入与朗读切换同队列不交错', seq.join(',') === 'line,line2' && o.current && o.current.figureId === 'f2', seq.join(','))
+
+  // 设置页入口（不开舞台也能改通用声音）
+  ok('设置页有「通用声音」下拉', src.includes("bl-lib-select bl-base-voice") && src.includes("h('span', null, '通用声音')"))
+  ok('选完立刻调用 setBaseVoice', src.includes('setBaseVoice(figure)'))
+  ok('声音列表走公开口 readingVoices', src.includes('ui.readingVoices'))
+  ok('列表读不到也不炸（退回只有「跟随宿主」）', /readingVoices[\s\S]{0,240}catch\(\(\) => setVoiceOptions\(\[\]\)\)/.test(src))
+
+  // 下拉选中值必须用宿主给的 option.key 匹配（拼 figureKey 会永远匹配不上）
+  const keyBlock = between('function baseVoiceOptionKey(', 'async function setBaseVoice(')
+  const { baseVoiceOptionKey } = new Function('figureKey', keyBlock + '\nreturn { baseVoiceOptionKey }')((f) => (f && f.packId && f.figureId ? f.packId + '/' + f.figureId : ''))
+  const opts = [
+    { key: '["p0","f0"]', name: '默认人物', value: { figure: { packId: 'p0', figureId: 'f0' } } },
+    { key: '["p1","f1"]', name: '露娜', value: { figure: { packId: 'p1', figureId: 'f1' } } },
+  ]
+  ok('按宿主 key 找到选中项', baseVoiceOptionKey({ packId: 'p1', figureId: 'f1' }, opts) === '["p1","f1"]')
+  ok('没设基准＝空（显示「跟着宿主」）', baseVoiceOptionKey(null, opts) === '')
+  ok('列表里没有也算空，不瞎选第一项', baseVoiceOptionKey({ packId: 'pX', figureId: 'fX' }, opts) === '')
+  ok('下拉真的用了这个函数', src.includes('value: baseVoiceOptionKey('))
 
   // ── 输出 ──────────────────────────────────────────────────────────────
   let failed = 0
