@@ -34,49 +34,68 @@ ok('名字更长时也能认（包含匹配）', api.figureRowOf('露娜·阿尔
 ok('不相干的名字不会误配', api.figureRowOf('阿诚') === null)
 ok('单字不参与包含匹配', api.figureRowOf('露') === null)
 
-// ── 未绑定时到底用不用素材（figureForName） ────────────────────────────────
-// 旧行为是「没绑也按名字自动取素材」，用户看到的就是「我没绑，它却按素材渲染」。
-const figBlock = between('function figureAutoOn(cfg) {', 'function useFigureRow(')
-const makeFig = new Function('findCharacter', 'config', 'figureRows', 'figureRowOf',
-  figBlock + '\nreturn { figureAutoOn, figureByKey, figureForName }')
+// ── 未绑定时怎么找素材（figureForName 三态） ────────────────────────────────
+// bound＝不找；boundAuto＝只在已绑定角色里双向匹配；auto＝整个素材库匹配（旧行为）。
+const figBlock = between('function figureByKey(packId, figureId) {', 'function useFigureRow(')
+const makeFig = new Function('findCharacterIn', 'config', 'figureRows', 'figureRowOf', 'looseNameKey',
+  figBlock + '\nreturn { figureMatchMode, figureForBoundLoose, figureForName }')
 
 const rows = [
   { packId: 'p1', figureId: 'f1', name: '露娜', aliases: ['Luna'], color: '#8f3639', avatar: 'a1' },
   { packId: 'p1', figureId: 'f2', name: '大肥鱼', aliases: ['dafeiyu'], color: '#8d9bcc', avatar: 'a2' },
 ]
-const rowOf = (name) => rows.find((r) => r.name === name) || null
+const rowOf = api.figureRowOf
+// 复刻源码 findCharacterIn 的精确匹配（cfg 缺省时回落到全局绑定表，这里直接用闭包的 bindings）
+const nameMatch = (bindings) => (name, cfg) => {
+  const needle = String(name).trim().toLowerCase()
+  const list = Array.isArray((cfg || {}).characters) ? cfg.characters : bindings
+  return list.find((c) => [c.name, c.alias, ...(c.aliases || [])].filter(Boolean)
+    .some((w) => String(w).trim().toLowerCase() === needle)) || null
+}
+const mk = (bindings, mode) => makeFig(
+  nameMatch(bindings),
+  { appearance: mode === undefined ? {} : { figureMatch: mode }, characters: bindings },
+  rows, rowOf, api.looseNameKey)
 
-// ① 默认：没绑定就不碰素材库
+// ① 默认 bound：没绑定就不碰素材库
 {
-  const find = () => null
-  const api2 = makeFig(find, { appearance: {}, characters: [] }, rows, rowOf)
-  ok('默认未绑定时不取素材', api2.figureForName('露娜') === null, JSON.stringify(api2.figureForName('露娜')))
-  ok('默认 figureMatch 不是 auto', api2.figureAutoOn({ appearance: {} }) === false)
+  const f = mk([], undefined)
+  ok('默认未绑定时不取素材', f.figureForName('露娜') === null, JSON.stringify(f.figureForName('露娜')))
+  ok('默认模式是 bound', f.figureMatchMode({ appearance: {} }) === 'bound', f.figureMatchMode({ appearance: {} }))
+  ok('未知取值也落回 bound', f.figureMatchMode({ appearance: { figureMatch: '乱写' } }) === 'bound')
 }
-// ② 切成 auto：按同名匹配回来
+// ② auto：整个素材库按同名匹配（旧行为）
 {
-  const api2 = makeFig(() => null, { appearance: { figureMatch: 'auto' } }, rows, rowOf)
-  ok('auto 时按同名匹配素材', api2.figureForName('露娜')?.figureId === 'f1', String(api2.figureForName('露娜')?.figureId))
+  const f = mk([], 'auto')
+  ok('auto 时全库按同名匹配', f.figureForName('露娜')?.figureId === 'f1', String(f.figureForName('露娜')?.figureId))
+  ok('auto 时全库按别名也能匹配', f.figureForName('dafeiyu')?.figureId === 'f2', String(f.figureForName('dafeiyu')?.figureId))
 }
-// ③ 绑定了就用绑定那个，且 auto 开着也以绑定为准（露娜绑到 f2）
+// ③ boundAuto：只在已绑定角色里双向匹配
+{
+  const binding = { name: '露娜', figure: { packId: 'p1', figureId: 'f1' }, aliases: ['Luna'] }
+  const f = mk([binding], 'boundAuto')
+  ok('boundAuto：带注释的名字命中已绑定角色', f.figureForName('露娜·阿尔缇娜')?.figureId === 'f1', String(f.figureForName('露娜·阿尔缇娜')?.figureId))
+  ok('boundAuto：绑定的别名也能命中', f.figureForName('Luna（本体）')?.figureId === 'f1', String(f.figureForName('Luna（本体）')?.figureId))
+  ok('boundAuto：不碰没绑定的人（全库有也不给）', f.figureForName('大肥鱼') === null, String(f.figureForName('大肥鱼')?.figureId))
+  ok('boundAuto：完全陌生的名字给 null', f.figureForName('阿诚') === null)
+}
+// ④ 精确绑定永远优先于两种自动匹配
 {
   const binding = { name: '露娜', color: '#123456', figure: { packId: 'p1', figureId: 'f2' } }
-  const find = (n) => (n === '露娜' ? binding : null)
-  const strict = makeFig(find, { appearance: {}, characters: [binding] }, rows, rowOf)
-  const auto = makeFig(find, { appearance: { figureMatch: 'auto' }, characters: [binding] }, rows, rowOf)
-  ok('绑定了就用绑定那个（默认）', strict.figureForName('露娜')?.figureId === 'f2', String(strict.figureForName('露娜')?.figureId))
-  ok('auto 下绑定仍然压过同名匹配', auto.figureForName('露娜')?.figureId === 'f2', String(auto.figureForName('露娜')?.figureId))
+  for (const mode of [undefined, 'boundAuto', 'auto']) {
+    const f = mk([binding], mode)
+    ok('绑定压过自动匹配（' + (mode || 'bound') + '）', f.figureForName('露娜')?.figureId === 'f2', String(f.figureForName('露娜')?.figureId))
+  }
 }
-// ④ 绑定的素材不在索引里（还没扫完/包被删）→ 用绑定项自带信息兜底
+// ⑤ 绑定的素材不在索引里（还没扫完/包被删）→ 用绑定项自带信息兜底
 {
   const binding = { name: '露娜', color: '#123456', avatar: 'bound.png', figure: { packId: 'p9', figureId: 'f9' } }
-  const api2 = makeFig((n) => (n === '露娜' ? binding : null), { appearance: {} }, rows, rowOf)
-  const hit = api2.figureForName('露娜')
+  const hit = mk([binding], undefined).figureForName('露娜')
   ok('绑定项不在索引里也能兜底', !!hit && hit.packId === 'p9' && hit.avatar === 'bound.png', JSON.stringify(hit))
 }
 ok('buildBubble 走统一入口 figureForName', src.includes('const figure = figureForName(payload.name, live)'))
 ok('朗读回查也走同一个入口', /const row2 = figureForName\(name\)/.test(src))
-ok('面板给出「未绑定时」开关', src.includes('不用素材（只认绑定）') && src.includes('按同名/别名自动匹配'))
+ok('面板给出三态「未绑定时」开关', src.includes('不用素材（只认绑定）') && src.includes('绑定素材库自动匹配') && src.includes('全素材库自动匹配'))
 
 // ── 绑定去重：别名撞车不许并成一条（「只能加入 2 个」的那个 bug）──────────────
 const upsertBlock = between('const upsert = (state, entry, label) => {', 'const bind = () => {')
