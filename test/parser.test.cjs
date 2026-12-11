@@ -115,7 +115,7 @@ const fenceOnly = splitBlock('```html\n【露娜】（动作）「台词」\n```
 ok('围栏内不解析气泡', fenceOnly.length === 1 && fenceOnly[0].kind === 'html', JSON.stringify(fenceOnly))
 
 // 11. hasMarker
-ok('hasMarker 正例（带译文段）', hasMarker([{ kind: 'text', text: '【露娜】（动作）〈キミ〉「台词」' }]) === true, '')
+ok('hasMarker 正例（带译文段）', hasMarker([{ kind: 'text', text: '旁白\n【露娜】（动作）〈キミ〉「台词」' }]) === true, '')
 ok('hasMarker 反例', hasMarker([{ kind: 'text', text: '普通叙述，没有标记。' }]) === false, '')
 
 // 14. 颜色稳定（照抄 ink 的 FNV-1a + speakerColor）

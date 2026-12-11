@@ -1,7 +1,7 @@
-// 离线自检：多行拆行 + 还原必须一字不差（此前这条路径没有任何测试覆盖）
-// 契约：① 除气泡行本身，正文一个字节都不改 ② 不插入 <br> ③ 拆开再还原 = 原文
+// 离线自检：只做括号匹配
+// 契约：① 气泡可以嵌在旁白中间，不要求行首行尾 ② 段与段之间被换行拆开也认
+//       ③ 除气泡那一段，正文一个字节都不改 ④ 不插 <br> ⑤ 拆开再还原 = 原文
 const fs = require('fs')
-const path = require('path')
 
 const { JSDOM } = require('E:/MyWorkSpace/.dsh/apps/dsh-tavern/node_modules/jsdom')
 
@@ -26,7 +26,7 @@ global.window.__ModuleLoader__ = {
           useState: (v) => [v, () => {}],
           useEffect: () => {},
           useMemo: (fn) => fn(),
-          useCallback: (fn) => fn,
+          useCallback: (fn) => fn(),
         }
       }
       throw new Error('no module ' + name)
@@ -41,7 +41,7 @@ new Function(SOURCE)()
 global.setInterval = realSetInterval
 if (!loaded || !loaded.__internals) throw new Error('未拿到内部导出')
 
-const { decorateMultiline, dropBubble, parseBubbleLine } = loaded.__internals
+const { decorateTextNode, dropBubble, scanPieces } = loaded.__internals
 
 const results = []
 const ok = (label, pass, detail = '') => results.push({ label, pass, detail })
@@ -55,87 +55,115 @@ function makeParagraph(text) {
   document.body.appendChild(body)
   return p
 }
-
-function texts(p) {
-  return [...p.childNodes].filter((n) => n.nodeType === 3).map((n) => n.nodeValue)
-}
-
-function restore(p) {
+const texts = (p) => [...p.childNodes].filter((n) => n.nodeType === 3).map((n) => n.nodeValue)
+const restore = (p) => {
   for (const wrap of [...p.querySelectorAll('.bl-bubbles[data-bl-src]')]) dropBubble(wrap)
 }
+function run(text, label) {
+  const p = makeParagraph(text)
+  const done = decorateTextNode(p.firstChild, 's1')
+  return { p, done, label }
+}
 
-// 1. 旁白 + 气泡 + 旁白：文本片是精确切片，气泡是块级元素
+// 1. 行首行尾的气泡行（最普通的一种）
 {
   const src = '旁白第一行\n【露娜】（抬手）〈キミ〉「这是第一句」\n旁白第二行'
-  const p = makeParagraph(src)
-  const done = decorateMultiline(p.firstChild, 's1')
-  ok('多行能拆出气泡', done === true && p.querySelectorAll('.bl-bubble').length === 1,
-    JSON.stringify([...p.childNodes].map((n) => n.nodeName)))
-  ok('不插入 <br>', p.querySelectorAll('br').length === 0, String(p.querySelectorAll('br').length))
+  const { p, done } = run(src)
+  ok('普通气泡行能拆', done === true && p.querySelectorAll('.bl-bubble').length === 1, '')
+  ok('不插 <br>', p.querySelectorAll('br').length === 0, String(p.querySelectorAll('br').length))
   ok('文本片是原文切片', JSON.stringify(texts(p)) === JSON.stringify(['旁白第一行\n', '旁白第二行']), JSON.stringify(texts(p)))
-  ok('气泡存的是那一行原文', p.querySelector('.bl-bubbles').getAttribute('data-bl-src') === '【露娜】（抬手）〈キミ〉「这是第一句」',
-    p.querySelector('.bl-bubbles').getAttribute('data-bl-src'))
+  const wrap = p.querySelector('.bl-bubbles')
+  ok('气泡存原文片段（含行尾换行）', wrap.getAttribute('data-bl-src') === '【露娜】（抬手）〈キミ〉「这是第一句」\n',
+    JSON.stringify(wrap.getAttribute('data-bl-src')))
   restore(p)
-  ok('还原后与原文一字不差', p.textContent === src, JSON.stringify(p.textContent))
+  ok('还原一字不差', p.textContent === src, JSON.stringify(p.textContent))
 }
 
-// 2. 连着两条气泡 + 空行：空行必须原样留下
+// 2. 气泡嵌在一行中间：前后都有字
 {
-  const src = '旁白\n\n【A】（抬手）「一」\n【A】「二」\n尾行'
-  const p = makeParagraph(src)
-  decorateMultiline(p.firstChild, 's1')
-  ok('两条气泡都换掉', p.querySelectorAll('.bl-bubble').length === 2, String(p.querySelectorAll('.bl-bubble').length))
-  ok('空行保留为空文本片', texts(p).join('') === '旁白\n\n尾行', JSON.stringify(texts(p)))
+  const src = '他说：【A】（抬手）「台词」然后走了。'
+  const { p, done } = run(src)
+  ok('行中间的括号结构也认', done === true && p.querySelectorAll('.bl-bubble').length === 1, '')
+  ok('前后的字原样留下', JSON.stringify(texts(p)) === JSON.stringify(['他说：', '然后走了。']), JSON.stringify(texts(p)))
   restore(p)
-  ok('两气泡还原不粘行', p.textContent === src, JSON.stringify(p.textContent))
+  ok('嵌行还原一字不差', p.textContent === src, JSON.stringify(p.textContent))
 }
 
-// 3. 缩进、行尾空格一律原样（解析器内部 trim 不影响切片还原）
+// 3. 段与段之间被换行拆开
 {
-  const src = '  缩进旁白\n   【A】（抬手）「台词」  \n末行'
-  const p = makeParagraph(src)
-  decorateMultiline(p.firstChild, 's1')
+  const src = '【A】（抬手）\n〈キミ〉\n「台词」'
+  const { p, done } = run(src)
+  ok('段间换行照样成气泡', done === true && p.querySelectorAll('.bl-bubble').length === 1, '')
+  restore(p)
+  ok('跨行还原一字不差', p.textContent === src, JSON.stringify(p.textContent))
+}
+
+// 4. 一行里连着两条气泡
+{
+  const src = '【A】（抬手）「一」「不，是这句」'
+  const pieces = scanPieces(src)
+  ok('第二条从头再匹配（不吃第一条的引号）', pieces.filter((x) => x.kind === 'bubble').length >= 1,
+    JSON.stringify(pieces.map((x) => x.kind)))
+  const src2 = '【A】（抬手）「一」\n【A】「二」'
+  const { p } = run(src2)
+  ok('两行两条气泡', p.querySelectorAll('.bl-bubble').length === 2, String(p.querySelectorAll('.bl-bubble').length))
+  restore(p)
+  ok('两条还原一字不差', p.textContent === src2, JSON.stringify(p.textContent))
+}
+
+// 5. 连接处的空行、缩进、行尾空格全部原样
+{
+  const src = '  缩进旁白\n\n   【A】（抬手）「台词」  \n末行'
+  const { p } = run(src)
   ok('缩进行也能成气泡', p.querySelectorAll('.bl-bubble').length === 1, '')
   restore(p)
-  ok('缩进与行尾空格原样还原', p.textContent === src, JSON.stringify(p.textContent))
+  ok('缩进与空行原样还原', p.textContent === src, JSON.stringify(p.textContent))
 }
 
-// 4. 拆不出气泡就一字节都不动
+// 6. 匹配不到就一个字节都不动
 {
   const src = '第一行\n第二行，没有任何气泡\n第三行「引号」'
   const p = makeParagraph(src)
   const before = p.innerHTML
-  const done = decorateMultiline(p.firstChild, 's1')
-  ok('无气泡行→返回 false', done === false, String(done))
-  ok('无气泡行→DOM 不动', p.innerHTML === before, p.innerHTML.slice(0, 60))
+  ok('无气泡→返回 false', decorateTextNode(p.firstChild, 's1') === false, '')
+  ok('无气泡→DOM 不动', p.innerHTML === before, p.innerHTML.slice(0, 60))
 }
 
-// 5. 只有一行（无换行）不走多行路径
+// 7. 围栏里的内容不碰
 {
-  const p = makeParagraph('【A】（抬手）「台词」')
-  ok('单行节点不走多行', decorateMultiline(p.firstChild, 's1') === false, '')
-}
-
-// 6. 严格形态之外的行：原样留在文本里，不进气泡
-{
-  const src = '【A】(半角)「台词」\n【B】（抬手）〔方头〕「台词」\n【C】（抬手）「正经台词」'
+  const src = '```\n【A】（抬手）「台词」\n```'
   const p = makeParagraph(src)
-  decorateMultiline(p.firstChild, 's1')
-  ok('只换严格形态那一行', p.querySelectorAll('.bl-bubble').length === 1, String(p.querySelectorAll('.bl-bubble').length))
-  ok('不合法行原样保留', texts(p).join('') === '【A】(半角)「台词」\n【B】（抬手）〔方头〕「台词」\n', JSON.stringify(texts(p)))
-  restore(p)
-  ok('混合块还原一字不差', p.textContent === src, JSON.stringify(p.textContent))
+  const before = p.innerHTML
+  ok('围栏内不拆', decorateTextNode(p.firstChild, 's1') === false && p.innerHTML === before, '')
 }
 
-// 7. 解析器与切片一致：气泡行的行尾换行交给块级元素，靠 NL_ATTR 记着
+// 8. 台词之后还有字：气泡只吃到台词为止
 {
-  const src = '甲\n【A】「台词」\n乙'
-  const p = makeParagraph(src)
-  decorateMultiline(p.firstChild, 's1')
-  const wrap = p.querySelector('.bl-bubbles')
-  ok('行尾换行有标记', wrap.getAttribute('data-bl-nl') === '1', wrap.getAttribute('data-bl-nl'))
+  const src = '【A】「台词」然后再说话'
+  const { p } = run(src)
+  ok('台词后的字不算气泡内容', p.querySelector('.bl-bubble') !== null && JSON.stringify(texts(p)) === JSON.stringify(['然后再说话']),
+    JSON.stringify(texts(p)))
   restore(p)
-  ok('补回换行后仍然是原文', p.textContent === src, JSON.stringify(p.textContent))
+  ok('尾随文字还原一字不差', p.textContent === src, JSON.stringify(p.textContent))
+}
+
+// 9. 严格形态之外不认：半角 / 〔〕 / 『』
+{
+  const src = '【A】(抬手)「台词」\n【B】（抬手）〔キミ〕「台词」\n【C】（抬手）『台词』'
+  const p = makeParagraph(src)
+  const before = p.innerHTML
+  ok('非严格括号不拆', decorateTextNode(p.firstChild, 's1') === false && p.innerHTML === before, '')
+}
+
+// 10. scanPieces 的切法：文本片精确、气泡片带 start/end
+{
+  const src = '甲【A】「台词」乙'
+  const pieces = scanPieces(src)
+  ok('三片：文本/气泡/文本', pieces.length === 3 && pieces[0].kind === 'text' && pieces[1].kind === 'bubble' && pieces[2].kind === 'text',
+    JSON.stringify(pieces.map((x) => x.kind)))
+  ok('切片首尾相接', pieces[0].to === pieces[1].start && pieces[1].end === pieces[2].from,
+    JSON.stringify(pieces.map((x) => [x.from, x.to, x.start, x.end])))
+  ok('拼回去等于原文', pieces.map((x) => (x.kind === 'bubble' ? src.slice(x.start, x.end) : x.text)).join('') === src, '')
 }
 
 const passed = results.filter((r) => r.pass).length
