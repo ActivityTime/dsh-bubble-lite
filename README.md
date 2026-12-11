@@ -1,0 +1,196 @@
+# dsh-bubble-lite
+
+独立气泡渲染插件。只认一种行格式：
+
+```
+【名字】（动作表情）〈配音译文〉「台词」
+```
+
+不读舞台角色表、不要求 `@bubble:` 的 handle / 变体段 / 第五段语音段，也**不依赖** DSHT 原生气泡开关、会话素材和卡片素材。
+
+## 开关语义（唯一口径）
+
+- **会话开关是唯一真开关**：在任何会话里都能改，第 0 轮也能改；渲染气泡与注入提示词共用这一个值。
+- **卡片开关只管初值**：决定这张卡新建会话时会话开关的初值；会话一旦有自己的值（面板里改过，或在本体「本局设置」里改过），卡片开关永久退出这个会话。
+- **全局默认是卡片的默认值**：卡片没设初值时用它；卡片设了值就跟卡片。
+- 判定顺序：会话自己的值 → 本体「本局设置」里的值（含分叉/导入存档带来的非默认值） → 卡片初值 → 全局默认 → 声明默认（关）。**不看轮次**。
+- 三个入口读的是同一份判定：`settings.section` 面板、`tavern.promptSection` 注入、`assistant-step` 渲染。
+
+## 提示词三级（会话 > 卡片 > 全局 > 内置）
+
+注入的那段文本本身也可配置，层级与开关同一套，**最终以会话配置为准**：
+
+| 层级 | 存哪里 | 生效条件 |
+|---|---|---|
+| 会话 | `prompts.sessions[gameId]` | 本会话有覆盖就用它 |
+| 卡片 | `prompts.cards[cardPath]` | 会话没覆盖、且这一局属于该卡 |
+| 全局 | `prompts.global` | 会话与卡片都没覆盖 |
+| 内置 | `lib/index.js` 的 `FORMAT_PROMPT` | 三级都空 |
+
+- 空串＝这一级没覆盖，直接往上一级走；面板里「清除覆盖」就是写空串。
+- 三级只存插件自己的数据（`savePluginData`），不写卡片、不写会话文件。
+- 面板三个可切换的卡片：**会话配置（默认）/ 卡片配置 / 全局默认**，每档都有编辑器、保存、清除覆盖、载入上一级生效文本。
+
+- **渲染接入（只换台词那一段）**：**不注册 `turnView`、不注册 `textMarker`、不接管整轮正文**。用一个 `MutationObserver` 盯着页面，只在 `.dsh-tavern-story-body` 里找纯文本段落（`<p>` 或只含文本的直接子 `<div>`）；整行命中四段格式时，记下原文（`data-bl-src`）、清空该段落、在原位插入气泡；内容变化（重新生成 / 编辑 / 回退）就还原再判。旁白、列表、标题、人物卡 HTML 块、iframe、按钮一律不碰。
+- **会话 id**：直接读对话页容器的 `[data-conversation-session]`，不依赖任何插件视图或探针。
+- **样式**：骨架直接复用原生气泡类名（`.fork-bubbles` / `.fork-bubble` / `.fork-bubble-avatar` / `.fork-bubble-body` / `.fork-bubble-head` / `.fork-bubble-name` / `.fork-bubble-mood` / `.fork-bubble-text` / `.fork-voice-button`），主题变量跟着 DSHT 皮肤走；插件只补原生没有的两样：台词行尾的「译」胶囊与展开的译文块。
+- **头像**：从素材库取。角色绑 `figure{packId,figureId}` 后自动拉该 figure 默认造型头像（`/api/dsh-asset-library/v2/thumbnail`）；`avatar` 可直接覆盖。
+- **配音**：只用配音后台（dsh-tavern-tts）的标准控制面 `voiceSynthExport`。音色从素材库包的 `manifest.voiceLibrary` 里取 fish `voiceId/model`，**不经过 `openAssetPackVoice`**，因此不需要卡片配音开关、不需要 `sessionId`、不需要会话素材。
+- **稳定配色**：名字 FNV-1a 哈希落调色板；`color` 或素材库 `autoColor` 可覆盖。
+- **角色判定**：`name` / `alias` / `aliases` 任一命中；未配置的名字照样出气泡（自动色、无音色）。
+
+## 格式（四段，缺一不可）
+
+> 默认提示词**只有一份**：`lib/index.js` 的 `FORMAT_PROMPT`。本文与 `format.md` 只是说明，不参与注入；`lib/client.js` 不再复刻副本（有 `test/prompt-basis.test.mjs` 锁住）。
+
+```
+【名字】（动作表情）〈配音译文〉「台词」
+```
+
+| 段 | 写法 | 用途 |
+|---|---|---|
+| 角色名 | `【名字】` | 决定头像、配色、音色 |
+| 动作表情 | `（…）` 紧跟 `】` | 斜体小字，不配音 |
+| 配音译文 | 第一组 `〈…〉` | 送 TTS 的那段（先写，日假名或罗马音，避免常用汉字） |
+| 台词 | 第二组 `「…」` | 气泡正文（展示，中文） |
+
+```
+【露娜】（捋了下鬓发）〈ヤットオキタネ〉「你终于醒了。」
+【樱】（轻轻捻起裙角）〈ズットマッテイマシタ〉「……她一直在等您。」
+```
+
+先写译文再写台词：让模型先定「要念出来的那一句」，再补显示台词。缺任何一段、段内为空、或四段之后还有字，整行都不算气泡（按普通叙述渲染，不吞正文）。半角 `()` 与 `『』` 同样接受。
+
+展示规则：名字**不带** `【】`（原生 `.fork-bubble-name` 是大小字混排，多一对括号会顶坏排版）；动作的 `（）`、台词与译文的 `「」` 原样保留；括号内一字不改，星号下划线也不清洗。渲染时直接取解析留下的 `raw` 片段，所以括号形态（`()` 还是 `（）`、`「」` 还是 `『』`）跟原文完全一致。
+
+## 安装（酒馆插件方式，热加载）
+
+DSHT 的酒馆插件就是 `profile-data/tavern/data/plugins/<文件夹>` 下的一个自包含目录，Tavern 自己扫描、生成守卫入口、写进 profile 的 `cordis.patch.yml`，并用 `fs.watch` 热同步。**不再用 `dsh plugin add link:`**（那是 DSH 的 profile 插件，两条通道同名会互判重名）。
+
+部署目录：`E:\MyWorkSpace\.dsh\profile-data\tavern\data\plugins\dsh-bubble-lite`。插件目录里的 `部署-酒馆.ps1` 就是这件事的脚本版（先删目录、再复制源码）。
+
+- **装/卸/换目录＝热加载**：文件夹出现→生成 `.tavern-entry.mjs` 并挂载（日志三条：`game setting declared` / `prompt section registered` / `host channel registered`）；文件夹删掉→条目从 patch 移除、插件卸载。全程不用重启 DSH。
+- **只覆盖文件不会重载**：入口路径没变，Node 模块缓存不会重新 import，Tavern 的更新通道会标 `.tavern-restart.json`（需重启）。所以更新代码一律"先删目录、再放新文件"，实测 15:21:46 与 15:22:41 两次装载都没重启。
+- 生成物 `.tavern-entry.mjs` / `.tavern-status.json` / `.tavern-source.json` 由 Tavern 维护，**不要手改**；停用放一个 `.tavern-disabled` 文件即可。
+- 浏览器侧仍要刷新页面（客户端模块在页面加载时注册）。
+- 切过来之后旧数据文件 `plugin-data/Include.json` 成为孤儿（数据归属名从 `Include` 变成插件名 `dsh-bubble-lite`），新的存在 `plugin-data/dsh-bubble-lite.json`，面板里重设一次即可。
+
+## 配置
+
+配置存在**插件自己的数据**里（`tavern.savePluginData` / `readPluginData`），不写卡片、不写会话文件、不自拼目录；面板「保存」或 JSON 框写回同一份。
+
+```json
+{
+  "format": { "open": "【", "close": "】" },
+  "speech": { "enabled": true, "mode": "library", "serviceId": "", "stripQuotes": true },
+  "display": { "translation": true },
+  "appearance": { "avatarSize": "4.2em", "radius": ".7em", "palette": ["#c06a5c", "#5277a8", "#4e9080"] },
+  "characters": [
+    {
+      "name": "露娜",
+      "aliases": ["luna", "月"],
+      "color": "#8d9bcc",
+      "figure": { "packId": "<素材包 id>", "figureId": "<人物 id>" },
+      "voice": { "serviceId": "", "voiceId": "<fish voiceId>", "model": "s2.1-pro-free" }
+    }
+  ],
+  "cardDefaults": { "<卡片路径>": true },
+  "sessions": { "<会话 id>": true },
+  "touched": { "<会话 id>": 1796912940837 }
+}
+```
+
+- `cardDefaults`：卡片 → 新会话初值（只影响这张卡的新会话）。
+- `sessions`：会话 → 面板里设定的开关值。
+- `touched`：会话 → 在本体「本局设置」里被改过的时间戳（只用来区分「显式设过」与「还没设过」）。
+
+**语音解析顺序**
+
+1. `figure.packId + figure.figureId` → 包内 `voiceLibrary[figure.voice.voice].sources` 的 fish `voiceId/model` → `voiceSynthExport`（默认，`mode=library`）。
+2. `voice{voiceId,model,serviceId}` → 直接用这组参数。
+3. `mode=tavern` → DSHT 的 `openAssetPackVoice`（只在点缀场景用；卡片配音开关关掉时会 `voice-unbound`）。
+4. `mode=tts` → 只用显式 `voice`。
+
+`speech.serviceId` 留空时，自动从控制面 `services` 里挑第一个 `fish-audio`。`voiceSynthExport` 单次文本上限 200 字符，超出按钮显示「文本过长」，不发请求。
+
+## 设置面板里怎么绑人
+
+1. 「刷新包列表」→ 下拉选包 →「载入人物」（`listPackSummaries` + `getPackSnapshot`）。
+2. 网格点一个人物 → 填「气泡名」→「绑定这个人物」；要整包用就「整包加入」。
+3. 「保存」写回 `config.json`；JSON 框是高级入口，「应用 JSON」先校验再落到内存。
+
+## API 合规
+
+| 调用 | 类型 | 依据 |
+|---|---|---|
+| `ctx.slots.inject / register / entries` | 标准 | DSH 客户端槽位服务 |
+| `ctx.inject(['ttsClient'])` | 标准 | dsh-tavern-tts seam（可选，仅 tavern 模式用） |
+| `tavern.gameSettings({ title, fields, present })` | 标准 | `plugin-api-data.md:253/273`，本会话开关 + 真实显示值 |
+| `tavern.getGameSettings({ gameId })` | 标准 | 读本会话开关 |
+| `tavern.promptSection({ name, text })` | 标准 | 固定前缀那一层的官方入口 |
+| `tavern.getGameCardId({ gameId })` | 标准 | 读本会话所属卡片（卡片初值按卡记） |
+| `tavern.onGameSettingsChanged / notifyGameSettings / publishState` | 标准 | 开关联动与面板刷新 |
+| `tavern.handle('bubble-lite:config')` + `tavernUi.callHost` | 标准 | 浏览器侧读写开关与配置的唯一通道 |
+| `tavern.readPluginData / savePluginData` | 标准 | 插件自己的数据（含卡片初值） |
+| `POST /api/dsh-asset-library/v2/control` | 公开传输面 | `listPackSummaries` / `getPackSnapshot` |
+| `GET /api/dsh-asset-library/v2/thumbnail` | 公开传输面 | `packId` + `hash` + `size`，PNG |
+| `POST /api/dsh-tts/v1/control` | 标准 | `services` / `voiceSynthExport` |
+| `POST /api/dsh-tavern/openAssetPackVoice` | 应用内 RPC | 仅 `mode=tavern` |
+
+不注册任何事件钩子，不自建 HTTP 路由，不读会话数据、不碰卡片与内置文件，不改 DSHT 任何文件。
+
+## 已知边界
+
+- `voiceSynthExport` 只支持 fish-audio 服务，按次计费且不回缓存；插件自带 60 条内存 data URL 缓存。
+- 配音译文超过 200 字符时不出声（接口硬限制），显示「文本过长」。
+- 动作表情只认行首那种 `*…*` / `（…）`；正文里的星号不受影响。
+- 优先级方向（-2 vs -1）与 `ctx.slots.entries` 是否读到原生组件，以运行时日志为准；拿不到原生条目时插件静默不注册。
+
+
+
+
+
+
+## 接入契约（2026-12-10 更正）
+
+依据 `@deepseek-ai/dsh-client-ui-slots` 实现（从 `app.asar` 内提取核对）：
+
+- `conversation.chat.node` 是 **keyed** slot，每个 key 只让 **priority 最小** 的条目渲染（`lowest renders`）。
+- `slots.entries(name)` 返回全部条目，按 priority 升序；条目结构是
+  `{ component, options: { key, id, order, label, priority }, inject?, children?, locale?, registrant? }`。
+  **key 在 `options` 里，不在条目顶层。**
+- ~~用 `priority: -2` 遮蔽 `assistant-step`~~ —— 2026-12-11 起**不再走 slot 遮蔽**：遮蔽会让「没命中标记」的消息也经我们这层，
+  一旦漏判就整条消息被换掉。现在走 DOM 就地替换，slot 完全不参与。
+
+两条红线：
+
+1. **绝不把消息降级成纯文本**。找不到可委托条目时返回 `null`，而不是自己重画正文。
+2. **提示词只走官方通道**。用 `tavern.promptSection` 声明一段文本（开关关时返回空串即整段不加），本体把它放在自己的系统提示之后——固定前缀那一层。不注册 `system-prompt/assemble`，不读也不改 `assembly.sections`，不挂钩子、不拦会话请求。
+
+## 素材解析
+
+`config.characters` 只作为**手动覆盖**。没有绑定时，按气泡行里的名字（含别名，大小写无关）
+去素材库所有 pack 的 figures 里自动匹配，命中即用该 figure 的头像与音色，无需任何卡片或会话素材。
+
+## 外观：台词颜色与头像样式（2026-12-11）
+
+- **台词颜色跟角色走**：引号段 `span.bl-quote` 的行内色 = 角色色 82% + 墨色 18%（`quoteInk()`）。
+  不写行内色会留彩色残影（卡片着色器先合成过一版彩色文本），也不允许压回墨黑。
+- **头像两维外观：`appearance.avatarStyle`（字效）× `appearance.avatarBg`（底板）**
+  - 字效：`solid`（默认，实心色块 + 首字，同内置气泡）／`seal`（原「淡底描边」，观感原样保留）／`inkline`（**照抄 ink 插件原版**：同源径向底 + 1.5px 内细环，首字用 ink 的 170° 渐变填色——700 字重、1.09em、`角色色40%+CanvasText → 角色色`；下半截渐变融进同色底，所以看着细而淡）／`ink`（细描边：1.08em/700 + 角色色 34%→10% 径向底）／`relief` 凸出浮雕／`engrave` 阴刻镌字／`gold` 烫金箔／`chrome` 镀铬镜面／`neon` 霓虹灯管／`glass` 水晶玻璃／`sticker` 贴纸白描边／`outline` 空心描边。共 12 档（第 2 档是 `inkline`）。
+  - 底板：`soft`（默认素底）／`metal` 拉丝金属／`nebula` 星云／`paper` 纸纹／`holo` 镭射。底板只在非 `solid` 时生效。
+  - 原有三档全部保留为真档，`AVATAR_ALIAS` 因此清空（不再有值被偷偷映射走）。
+  - **`seal` / `ink` 是原文回填**：两档的规则从 `_backup-20261211-044757` 逐字搬回（只把 `font` 行加 `!important` 抵掉新增骨架的 1.2em；`overflow` 保持内置的 `hidden`），数值一字未动，观感等于部署版原样。`seal` 的字是 1.08em/700 + 角色色 58% + 左上白高光/右下暗影；`ink` 是径向 34%→10% 底 + 渐变 clip 画字 + 1px 底面暗影。
+  - `ink` 的坑：原实现的 `background-clip:text` 在本渲染层画不出色，实机落成「透明填充 + 1px 底面暗影勾出的细轮廓」——那正是它一直是的样子，属既有观感，**不要**"修"成描边或空心。
+  - 实现分工：底板画在 `.bl-avatar` 自身，纹理画在 `::after`（`mix-blend-mode`），字画在 `::before{content:attr(data-initial)}`。两个维度互不干扰——换字效不丢纹理，换纹理不改字。
+  - **不用 `background-clip:text`**：该画法在本渲染层 computed 正常但画不出色，字会变镂空（老 `ink` 档就是栽在这），所以烫金/镀铬改用「实色 + 多层反向斜面投影」堆金属感。**唯一例外**是原文回填的 `ink` 档——保留它是为了复刻既有观感，不是可用画法，新档一律不许用。
+  - **头像盒不裁切**：真实头像的圆角由 `<img>` 自己承担（`.fork-bubble-avatar>img{border-radius:inherit}`），所以盒子可以放开成 `overflow:visible`——盒子一裁，右下角探出的朗读键和各档投影都会被削平。纹理层 `::after` 仍用 `border-radius:inherit` 保证圆角内收；艺术字本身不出框（3.23em 框里字号只有 1.2em）。
+  - **外投影只有一层**：统一走骨架上的 `--bl-av-shadow`（方向与内置气泡一致、只往下），各档只叠内侧斜面。各档自写外投影会导致同一条气泡列里深浅忽轻忽重。`seal` / `ink` / `inkline` 例外：它们保留部署版自带的那层 `0 1px 3px / .15` 与 `0 2px 4px / .16`。
+  - 切换是纯 CSS：结论写在 `body[data-bl-avatar]` / `body[data-bl-avatar-bg]` 上，DOM 不重建，正文与设置预览同时变。新增档位＝`AVATAR_STYLES`/`AVATAR_BGS` 里加一项 + 一条 `body[data-bl-avatar=…]` 规则。
+- **名字保留内置拆字层次**：首字 `.fork-bubble-ch`（1.45em）、第三字 `.fork-bubble-cs`，字号层次就是名字的识别特征；区别只在内置仅给首/尾字上色（中文名会变成「大彩字 + 小黑字」），这里每个字都带行内角色色。
+- **朗读键挂在头像盒内部，几何自己写**：位置照内置（角外 3px + 命中区差的一半 = 探出 7px），但宿主节点必须是 `.fork-bubble-avatar` 而不是 `.fork-bubble-portrait`——后者是直接子节点时，绘制会被削在头像底边那条线上（实测圆盘下半切平；换成 30px 红方块同样被切；加内边距无效；克隆到 `body` 或塞进头像盒里则完整）。代价是内置几何全绑在 `.fork-bubble-portrait>.fork-voice-button` 上会一起失效，所以规则要成套重写：`--voice-disc:22px`/`--voice-hit:30px`、absolute + grid 居中、`border-radius:50%`、appearance 复位、`>svg` 12px、粗指针 24/36 覆盖；`data-voice-state="playing"` 的三层声波动画不受影响（`@keyframes fork-voice-wave` 是全局的）。圆盘观感改成**厚玻璃小钮**：`border:0`（不做整圈描边——整圈就是白边的来源）、奶油底色掺 14% 角色色的渐变底 `96%→84%`（几乎做实，透光感交给 `backdrop-filter`，不再用低 alpha 换）、`backdrop-filter: blur(9px) saturate(1.55)` 让玻璃自己吸住底下的头像色（所以既不会白也不会黑）、立体靠「`inset 0 1px 0` 顶部细高光 + `inset 0 -1px 0` 底部暗线 + 三层落影 `0 1px 2px/.2`、`0 3px 8px -1px/.3`、`0 6px 14px -4px/.24`」，图标用深墨 `color-mix(--voice-chip-ink 88%, 角色色)`。走过的两个极端都留着当反例：近白盘面 + 近白外圈 = 一圈白边（像贴纸边，被否决两次）；深墨实心盘 = 压在彩色头像上一块黑补丁（也被否决）。悬停/is-current/playing 只调玻璃浓度与描边式外环，形状不动。
+- **裁切真凶已定案：宿主给每个气泡行加了 `content-visibility:auto`**。内置 bundle 里有一条 `body.dsh-tavern-shell-active [data-slot="conversation.view"] .dsh-tavern-assistant .fork-bubbles>*{content-visibility:auto;contain-intrinsic-size:auto 120px}`，会命中我们每个 `.fork-bubble.bl-bubble` 行盒子。`content-visibility:auto` 隐式生成 layout/style/**paint** 三种包含，paint 包含把**后代**的绘制裁到自身 padding box——头像的 `box-shadow`、角外探出的朗读键都是后代内容，于是被行盒子边界削平。它裁的是后代盒子、不裁元素自身的 background 与 box-shadow，所以从外面顺着祖先查 `overflow` 永远是 `visible`，抬 `z-index` 也无效。修法是在插件里用更高特异性把它按回 `content-visibility:visible` + `contain:none`，公开版另附 `.bl-bubble` 同名规则兜底。旧方案 `padding:0 12px 12px 0` 已废弃：它只补了右下，左侧和上侧仍是 0，所以表现为「左边和上面也被截断」。
+- **「译」是台词行尾的胶囊**：`button.bl-tr-toggle` 在 `.fork-bubble-line` 流内，尺寸照 `.fork-bubble-mood` 配方但配色走中性主题色（`--fk-current-fg` 8% / `--fk-current-fgMuted`），不跟随角色色；译文放 `div.bl-tr-panel`，点开才显示。
+- **除台词与新增元素外不覆盖原生排版**：间距 `.8em`、文本 `1em/1.5`、头像字号 `1.3em` 全部交回原生；只保留 `--bubble-color` 相关的着色。
+
+

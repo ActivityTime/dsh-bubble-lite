@@ -1,0 +1,17 @@
+# 本地备份目录（开发过程中的整目录快照）
+_backup-*/
+
+# 编辑器/开发过程备份文件
+*.bak
+*.bak-*
+
+# 预览与对照截图（本地调试产物，不入库）
+对照-*.png
+预览-*.png
+预览-*.html
+
+# 系统与工具残留
+Thumbs.db
+desktop.ini
+.DS_Store
+node_modules/

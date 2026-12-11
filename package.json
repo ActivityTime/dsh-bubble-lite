@@ -1,0 +1,22 @@
+{
+  "name": "dsh-bubble-lite",
+  "version": "0.1.0",
+  "description": "独立气泡渲染插件：不依赖舞台角色表，按【名字】行格式渲染对话气泡，复用 DSHT 配音后台，支持头像与稳定随机配色。",
+  "license": "MIT",
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./lib/client.js",
+    "./package.json": "./package.json"
+  },
+  "dsh": {
+    "bundle": { "patch": "./cordis.patch.yml" },
+    "client": {
+      "platform": "web",
+      "inject": ["@deepseek-ai/dsh-client-ui-slots"]
+    }
+  },
+  "files": ["lib/index.js", "lib/client.js", "cordis.patch.yml", "README.md", "format.md"]
+}
