@@ -136,7 +136,40 @@ function collect(pattern, text) {
   }
 
   const nested = '【Luna】（笑（得意））〈A「B」C〉「台词「内」」'
-  ok('内部任意嵌套仍命中', collect(pattern, nested).length === 1, JSON.stringify(collect(pattern, nested)))
+  const nestedHits = collect(pattern, nested)
+  ok('内部任意嵌套仍命中（且整段完整）', nestedHits.length === 1 && nestedHits[0] === nested, JSON.stringify(nestedHits))
+
+  // 0.4.6：括号里出现「」时，正则不许把引号当成台词开头（否则提前收尾 → 整条不渲染）
+  const quoteInTranslation = '【灰布衫人】（扯出皮绳上的半块铜牌，托在掌心）〈ある。これだ。いどにおりるまえ、'
+    + 'おじさんがわしのくびにかけていった。「もうはんぶんは、こまんがもってる。ふたつそろわなきゃ、'
+    + 'しんぞうにはふれられない」ってな。〉「有。就这个。下井之前，叔叔挂我脖子上的。他说，另一半在小满手里。'
+    + '两块凑不齐，就碰到那颗心脏。」'
+  const quoteHits = collect(pattern, quoteInTranslation)
+  ok('译文内含「」仍整段命中', quoteHits.length === 1 && quoteHits[0] === quoteInTranslation, JSON.stringify(quoteHits))
+  const quoteRender = markerRender({ match: quoteHits[0], gameId: 's1', turn: 1 })
+  ok('译文内含「」能出气泡', !!quoteRender && quoteRender.props.payload.translation.includes('ふれられない')
+    && quoteRender.props.payload.text === '有。就这个。下井之前，叔叔挂我脖子上的。他说，另一半在小满手里。两块凑不齐，就碰到那颗心脏。',
+    quoteRender && JSON.stringify(quoteRender.props.payload))
+
+  const quoteInAction = '【阿诚】（低声说「别动」）〈しんぞう。〉「别动。」'
+  const actionHits = collect(pattern, quoteInAction)
+  ok('动作内含「」仍整段命中', actionHits.length === 1 && actionHits[0] === quoteInAction, JSON.stringify(actionHits))
+  ok('动作内含「」能出气泡', !!markerRender({ match: actionHits[0], gameId: 's1', turn: 1 }), '')
+
+  const continued = '【灰布衫人】（托在掌心）〈ある。「もうはんぶん」ってな。\\\nってな。〉「有。」'
+  const continuedHits = collect(pattern, continued)
+  ok('译文含反斜杠续行仍整段命中', continuedHits.length === 1 && continuedHits[0] === continued, JSON.stringify(continuedHits))
+  ok('译文含反斜杠续行能出气泡', !!markerRender({ match: continuedHits[0], gameId: 's1', turn: 1 }), '')
+
+  const bothQuoted = '【阿诚】〈「ふたつ」ってな。〉「「两块」啊。」'
+  const bothHits = collect(pattern, bothQuoted)
+  ok('译文与台词各含「」仍命中', bothHits.length === 1 && bothHits[0] === bothQuoted, JSON.stringify(bothHits))
+
+  // 长译文：旧正则 600 字上限会截断，这里放到 900 字仍要命中
+  const longTranslation = 'あ'.repeat(900)
+  const longCase = '【Luna】（歪头）〈' + longTranslation + '〉「长译文。」'
+  const longHits = collect(pattern, longCase)
+  ok('长译文（900字）仍整段命中', longHits.length === 1 && longHits[0] === longCase, 'len=' + (longHits[0] || '').length)
 
   ok('缺台词不命中', collect(pattern, '【Luna】（歪头）').length === 0, '')
   ok('普通叙述不命中', collect(pattern, '他走了。【Luna】没有台词。').length === 0, '')
