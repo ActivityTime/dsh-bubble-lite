@@ -245,6 +245,9 @@ DSHT 的酒馆插件就是 `profile-data/tavern/data/plugins/<文件夹>` 下的
 - **裁切真凶已定案：宿主给每个气泡行加了 `content-visibility:auto`**。内置 bundle 里有一条 `body.dsh-tavern-shell-active [data-slot="conversation.view"] .dsh-tavern-assistant .fork-bubbles>*{content-visibility:auto;contain-intrinsic-size:auto 120px}`，会命中我们每个 `.fork-bubble.bl-bubble` 行盒子。`content-visibility:auto` 隐式生成 layout/style/**paint** 三种包含，paint 包含把**后代**的绘制裁到自身 padding box——头像的 `box-shadow`、角外探出的朗读键都是后代内容，于是被行盒子边界削平。它裁的是后代盒子、不裁元素自身的 background 与 box-shadow，所以从外面顺着祖先查 `overflow` 永远是 `visible`，抬 `z-index` 也无效。修法是在插件里用更高特异性把它按回 `content-visibility:visible` + `contain:none`，公开版另附 `.bl-bubble` 同名规则兜底。旧方案 `padding:0 12px 12px 0` 已废弃：它只补了右下，左侧和上侧仍是 0，所以表现为「左边和上面也被截断」。
 - **「译」是台词行尾的胶囊**：`button.bl-tr-toggle` 在 `.fork-bubble-line` 流内，尺寸照 `.fork-bubble-mood` 配方但配色走中性主题色（`--fk-current-fg` 8% / `--fk-current-fgMuted`），不跟随角色色；译文放 `div.bl-tr-panel`，点开才显示。
 - **除台词与新增元素外不覆盖原生排版**：文本 `1em/1.5`、头像字号 `1.3em` 全部交回原生；只保留 `--bubble-color` 相关的着色。
-- **气泡间距是唯一被接管的排版量**：`appearance.gap`（默认 `1.15em`，0.4.x 写死 `.8em`）写到 `body` 的 `--bl-gap`，同时驱动 `.bl-bubbles{gap}` 与 `.dsh-tavern-story-body .bl-bubbles+.bl-bubbles{margin-top}`。写法：`'1.15em'` / `1.15`（当 em）/ `'18px'`；超出 0.4–3em（或 6–48px）一律退回默认。面板「排版 › 气泡间距」有 6 档预设。为什么接管：连排多句时 `.8em` 在中文全角行高下糊成一片，找不到分隔。
+- **气泡间距是唯一被接管的排版量**：`appearance.gap`（默认 `1.15em`，0.4.x 写死 `.8em`）写到 `body` 的 `--bl-gap`，同时驱动 `.bl-bubbles{gap}` 与 `.dsh-tavern-story-body .bl-bubbles+.bl-bubbles{margin-top}`。写法：`'1.15em'` / `1.15`（当 em）/ `'18px'`；超出 0.4–3em（或 6–48px）一律退回默认。面板「排版 › 气泡间距」有 6 档预设。
+  - **基准值取自内置气泡**（宿主 `client.js` 打包 CSS）：`.fork-bubbles{gap:.8em}` + `.fork-bubble{margin:.2em 0}`，纵横两处相加的视觉间距约 **1.2em**；`.fork-bubble{gap:.65em}` 是头像与正文的水平间距，与纵向无关。
+  - 我们的行盒子是 `.fork-bubble.bl-bubble`，`.2em` 的 margin 一直生效，所以 `gap` 是**加在** .2em×2 之上的：`appearance.gap = .8em` 时与内置完全一致（视觉 1.2em），默认 `1.15em` 相当于内置的 1.29 倍（视觉 1.55em）。
+  - 为什么接管：内置一段话算一个气泡，这里把每句拆成一个气泡，同样的间距下气泡数量翻数倍，`.8em` 在中文全角行高下就看不出分隔了。
 
 
