@@ -186,6 +186,9 @@ const posts = () => calls.filter((c) => c.args && c.args.action === 'write')
   ok('顶栏没有保存按钮', byClass(head, 'bl-settings-save').length === 0 && !/保存/.test(textOf(head)),
     textOf(head))
   ok('顶栏有保存状态位', byClass(head, 'bl-save-state').length === 1, textOf(byClass(head, 'bl-save-state')[0] || ''))
+  ok('顶栏印出客户端脚本版本（用来判断页面跑的是哪版脚本）',
+    byClass(head, 'bl-version').length === 1 && /^v\d+\.\d+\.\d+$/.test(textOf(byClass(head, 'bl-version')[0] || '')),
+    textOf(byClass(head, 'bl-version')[0] || 'missing'))
   ok('整页只剩提示词一处 bl-settings-save（保存本层 / 应用并保存仍复用该类）',
     byClass(tree, 'bl-settings-save').length === 1, String(byClass(tree, 'bl-settings-save').length))
 
