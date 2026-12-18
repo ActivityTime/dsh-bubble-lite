@@ -287,8 +287,10 @@ const posts = () => calls.filter((c) => c.args && c.args.action === 'write')
     const sels = layoutBlock ? walk(layoutBlock, (n) => n.type === 'select') : []
     ok('排版分区有一个间距下拉', sels.length === 1, String(sels.length))
     const opts = layoutBlock ? walk(layoutBlock, (n) => n.type === 'option').map((o) => o.props.value) : []
-    ok('间距档位含默认档 1.15em 与 0.4.x 旧值 .8em',
-      opts.indexOf('1.15em') >= 0 && opts.indexOf('.8em') >= 0, opts.join(','))
+    ok('间距档位含默认档 1.15em 与 0.4.x 旧值 0.8em（规范写法，带前导 0）',
+      opts.indexOf('1.15em') >= 0 && opts.indexOf('0.8em') >= 0, opts.join(','))
+    ok('间距档位一律带前导 0（.8em 这类写法曾被 normalizeGap 判成无效）',
+      opts.every((v) => !/^\./.test(v)), opts.join(','))
     if (sels.length === 1) {
       const before = posts().length
       sels[0].props.onChange({ target: { value: '1.45em' } })

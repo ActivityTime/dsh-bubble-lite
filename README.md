@@ -1,12 +1,28 @@
 # dsh-bubble-lite
 
-独立气泡渲染插件。只认一种行格式：
+DSHT 的独立气泡渲染插件。当前版本 **0.5.6**；版本形态只有 git tag，不建 GitHub Release。
+
+只认一种行格式：
 
 ```
-【名字】（动作表情）〈配音译文〉「台词」
+〔角色名〕（简短动作神态）〈日文假名配音〉「中文显示台词」
 ```
 
 不读舞台角色表、不要求 `@bubble:` 的 handle / 变体段 / 第五段语音段，也**不依赖** DSHT 原生气泡开关、会话素材和卡片素材。
+
+## 文档
+
+| 文件 | 内容 |
+| --- | --- |
+| [CHANGELOG.md](CHANGELOG.md) | 版本变更日志（0.1.1 → 0.5.6，按 tag 逐条） |
+| [docs/格式说明.md](docs/格式说明.md) | 五种形态、渲染路径、和旧 `@bubble:` 的差别 |
+| [docs/提示词注入.md](docs/提示词注入.md) | 为什么 `promptSection` 就是固定前缀（设计存档，实现已迁移） |
+| [docs/接口核查-2026-12-12.md](docs/接口核查-2026-12-12.md) | 宿主接口逐条核对 |
+| [docs/审查报告-2026-12-10.md](docs/审查报告-2026-12-10.md) | 首轮实现审查 |
+| [docs/问题-配音SERVICE_OFFLINE-2026-12-18.md](docs/问题-配音SERVICE_OFFLINE-2026-12-18.md) | 一次 `SERVICE_OFFLINE` 的取证与结论 |
+| [docs/开发记录/](docs/开发记录/) | 逐日开发过程（12-10 / 12-11 / 12-18），含踩坑 |
+
+目录约定：文档在 `docs/`；本地备份与过程素材在 `_archive/`（不入库、不部署）；源码只有 `lib/`；测试只有 `test/`；`tools/` 是开发期一次性脚本。
 
 ## 开关语义（唯一口径）
 
@@ -25,7 +41,7 @@
 | 会话 | `prompts.sessions[gameId]` | 本会话有覆盖就用它 |
 | 卡片 | `prompts.cards[cardPath]` | 会话没覆盖、且这一局属于该卡 |
 | 全局 | `prompts.global` | 会话与卡片都没覆盖 |
-| 内置 | `lib/index.js` 的 `FORMAT_PROMPT` | 三级都空 |
+| 内置 | `lib/format-prompt.md` | 三级都空 |
 
 - 空串＝这一级没覆盖，直接往上一级走；面板里「清除覆盖」就是写空串。
 - 三级只存插件自己的数据（`savePluginData`），不写卡片、不写会话文件。
@@ -44,7 +60,7 @@
 
 ## 格式（动作必填，译文可省）
 
-> 默认提示词**只有一份**：`lib/format-prompt.md`。本文与 `format.md` 只是说明，不参与注入（有 `test/prompt-basis.test.mjs` 锁住）。
+> 默认提示词**只有一份**：`lib/format-prompt.md`。本文与 `docs/格式说明.md` 只是说明，不参与注入（有 `test/prompt-basis.test.mjs` 锁住）。
 
 ```
 〔名字〕（动作表情）〈配音译文〉「台词」     ← 提示词教的写法
@@ -59,7 +75,7 @@
 |---|---|---|
 | 角色名 | `〔名字〕` | 决定头像、配色、音色 |
 | 动作表情 | `（…）`，至多一段 | 斜体小字，不配音；**可省** |
-| 配音译文 | `〈…〉`，至多一段 | 送 TTS 的那段（日文假名，避免常用汉字）；**可省** |
+| 配音译文 | `〈…〉`，至多一段 | 送 TTS 的那段（日文，平假名为主，禁用简体中文）；**可省** |
 | 台词 | `「…」`，必填且在最后 | 气泡正文（展示，中文） |
 
 ```
@@ -245,7 +261,9 @@ DSHT 的酒馆插件就是 `profile-data/tavern/data/plugins/<文件夹>` 下的
 - **裁切真凶已定案：宿主给每个气泡行加了 `content-visibility:auto`**。内置 bundle 里有一条 `body.dsh-tavern-shell-active [data-slot="conversation.view"] .dsh-tavern-assistant .fork-bubbles>*{content-visibility:auto;contain-intrinsic-size:auto 120px}`，会命中我们每个 `.fork-bubble.bl-bubble` 行盒子。`content-visibility:auto` 隐式生成 layout/style/**paint** 三种包含，paint 包含把**后代**的绘制裁到自身 padding box——头像的 `box-shadow`、角外探出的朗读键都是后代内容，于是被行盒子边界削平。它裁的是后代盒子、不裁元素自身的 background 与 box-shadow，所以从外面顺着祖先查 `overflow` 永远是 `visible`，抬 `z-index` 也无效。修法是在插件里用更高特异性把它按回 `content-visibility:visible` + `contain:none`，公开版另附 `.bl-bubble` 同名规则兜底。旧方案 `padding:0 12px 12px 0` 已废弃：它只补了右下，左侧和上侧仍是 0，所以表现为「左边和上面也被截断」。
 - **「译」是台词行尾的胶囊**：`button.bl-tr-toggle` 在 `.fork-bubble-line` 流内，尺寸照 `.fork-bubble-mood` 配方但配色走中性主题色（`--fk-current-fg` 8% / `--fk-current-fgMuted`），不跟随角色色；译文放 `div.bl-tr-panel`，点开才显示。
 - **除台词与新增元素外不覆盖原生排版**：文本 `1em/1.5`、头像字号 `1.3em` 全部交回原生；只保留 `--bubble-color` 相关的着色。
-- **气泡间距是唯一被接管的排版量**：`appearance.gap`（默认 `1.15em`，0.4.x 写死 `.8em`）写到 `body` 的 `--bl-gap`，同时驱动 `.bl-bubbles{gap}` 与 `.dsh-tavern-story-body .bl-bubbles+.bl-bubbles{margin-top}`。写法：`'1.15em'` / `1.15`（当 em）/ `'18px'`；超出 0.4–3em（或 6–48px）一律退回默认。面板「排版 › 气泡间距」有 6 档预设。
+- **气泡间距是唯一被接管的排版量**：`appearance.gap`（默认 `1.15em`，0.4.x 写死 `.8em`）**变量 + 内联双写**——既写到 `body` 的 `--bl-gap`（驱动 `.bl-bubbles{gap}` 与 `.dsh-tavern-story-body .bl-bubbles+.bl-bubbles{margin-top}`），也在每个 `.bl-bubbles` 上直接内联 `style.gap`，新容器创建时就带上。后者是为了不依赖页面里的样式表是否为最新（热重载不重载页面，旧 `<style>` 可能还在）。写法：`'1.15em'` / `1.15`（当 em）/ `'18px'` / `'.6em'`（前导 0 可省）；超出 0.4–3em（或 6–48px）一律退回默认。面板「排版 › 气泡间距」有 6 档预设。
+  - **0.5.6 修了一个真 bug**：`normalizeGap` 旧正则要求首位必须是数字，面板里的 `.6em` / `.8em` 被判成无效值静默回落默认，选中这两档时变量根本没变——这是「间距完全不生效」的一半原因；另一半是那次修复之前页面还在跑旧脚本，需要刷新一次。
+  - 宿主 `.fork-bubbles{gap:.8em}` 的特异性是 (0,1,0)，低于我们的 `body .bl-bubbles` (0,1,1)，**覆盖关系不是病因**（这一点查过，别再往宿主上找）。
   - **基准值取自内置气泡**（宿主 `client.js` 打包 CSS）：`.fork-bubbles{gap:.8em}` + `.fork-bubble{margin:.2em 0}`，纵横两处相加的视觉间距约 **1.2em**；`.fork-bubble{gap:.65em}` 是头像与正文的水平间距，与纵向无关。
   - 我们的行盒子是 `.fork-bubble.bl-bubble`，`.2em` 的 margin 一直生效，所以 `gap` 是**加在** .2em×2 之上的：`appearance.gap = .8em` 时与内置完全一致（视觉 1.2em），默认 `1.15em` 相当于内置的 1.29 倍（视觉 1.55em）。
   - 为什么接管：内置一段话算一个气泡，这里把每句拆成一个气泡，同样的间距下气泡数量翻数倍，`.8em` 在中文全角行高下就看不出分隔了。

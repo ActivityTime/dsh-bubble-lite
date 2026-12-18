@@ -68,8 +68,9 @@ if (Test-Path $dst) {
   "首次部署，无需清理"
 }
 
-# 2) 再放：复制源码（排除备份、测试、依赖）
-$null = robocopy $src $dst /E /XD '_backup-*' 'test' 'node_modules' /XF '*.bak-*' '部署-酒馆.ps1' /NFL /NDL /NJH /NJS /NP
+# 2) 再放：复制源码（排除文档、备份、测试、依赖）
+#    docs/ 与 _archive/ 只是本地资料，运行目录不需要；备份目录体积大且不入库。
+$null = robocopy $src $dst /E /XD '_backup-*' 'test' 'node_modules' 'docs' '_archive' /XF '*.bak-*' '部署-酒馆.ps1' /NFL /NDL /NJH /NJS /NP
 if ($LASTEXITCODE -ge 8) { throw "robocopy 失败（exit=$LASTEXITCODE）" }
 "已复制到：$dst"
 
