@@ -4,9 +4,9 @@
 //   3) 不吞下一颗气泡：一行两条、跨行两条都要各自命中
 //   4) markerRender 只做判定：streaming / 开关关 / 解析不成立 一律返回 null（原文照显）
 const fs = require('fs')
+const path = require('path')
 
-const SOURCE = fs.readFileSync(
-  'G:/Users/ACTIM/Downloads/工作目录/【DSH-Tavern】结构分析/dsh-bubble-lite/lib/client.js', 'utf8')
+const SOURCE = fs.readFileSync(path.resolve(__dirname, '../lib/client.js'), 'utf8')
 
 const results = []
 const ok = (label, pass, detail) => results.push({ label, pass, detail })
@@ -173,6 +173,29 @@ function collect(pattern, text) {
 
   ok('缺台词不命中', collect(pattern, '【Luna】（歪头）').length === 0, '')
   ok('普通叙述不命中', collect(pattern, '他走了。【Luna】没有台词。').length === 0, '')
+
+  // 0.4.7：选项/叙述里的【编号】…「引用」不是气泡，候选正则不许框中。
+  // 宿主 renderHtmlMarkers 也拿这条正则扫 HTML part；误框后 bubbleAt 判否，
+  // 命中段仍会被从 HTML 挖走、fallback 成 iframe 外的裸 span。
+  const optionLike1 = '【1】让老先生研究吊坠时，意外触发了星纹凝饰的一丝微光，惊得他退了半步——他该认出这是「术的造物」，却不知它认主的是谁，犹豫着要不要真把她唤醒。'
+  const optionHits1 = collect(pattern, optionLike1)
+  ok('选项【1】…「…」不误命中', optionHits1.length === 0, JSON.stringify(optionHits1))
+
+  const optionLike3 = '【3】外面村里议论越来越大，有人提议「要是没人认领，就把她卖了」——中年女人趁机煽风点火，想赶在老先生之前把饰品弄到手。'
+  const optionHits3 = collect(pattern, optionLike3)
+  ok('选项【3】…「…」不误命中', optionHits3.length === 0, JSON.stringify(optionHits3))
+
+  const narrationLike = '【骡车颠簸】让车身猛地震一下，沉睡的少女在草堆里轻轻蜷了蜷，指节无意识地攥紧——外界有谁注意到这个「活」的迹象？'
+  const narrationHits = collect(pattern, narrationLike)
+  ok('叙述【骡车颠簸】…「…」不误命中', narrationHits.length === 0, JSON.stringify(narrationHits))
+
+  const mixedLine = '【1】让老先生试「术的造物」\n【Luna】（歪头）「真的吗？」'
+  const mixedHits = collect(pattern, mixedLine)
+  ok('误句旁的合法气泡仍命中', mixedHits.length === 1 && mixedHits[0] === '【Luna】（歪头）「真的吗？」', JSON.stringify(mixedHits))
+
+  const spaced = '【Luna】 （歪头） 〈Kore wa〉 「段间空白也合法」'
+  const spacedHits = collect(pattern, spaced)
+  ok('段间空白仍命中', spacedHits.length === 1 && spacedHits[0] === spaced, JSON.stringify(spacedHits))
 
   const splitCase = '【Luna】（歪了歪头）〈Kokuin-shitsu? Naze, soko ni?〉「刻印室？为什么刻在那呀？」'
   const splitHits = collect(pattern, splitCase)
