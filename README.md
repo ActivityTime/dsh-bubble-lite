@@ -261,9 +261,13 @@ DSHT 的酒馆插件就是 `profile-data/tavern/data/plugins/<文件夹>` 下的
 - **裁切真凶已定案：宿主给每个气泡行加了 `content-visibility:auto`**。内置 bundle 里有一条 `body.dsh-tavern-shell-active [data-slot="conversation.view"] .dsh-tavern-assistant .fork-bubbles>*{content-visibility:auto;contain-intrinsic-size:auto 120px}`，会命中我们每个 `.fork-bubble.bl-bubble` 行盒子。`content-visibility:auto` 隐式生成 layout/style/**paint** 三种包含，paint 包含把**后代**的绘制裁到自身 padding box——头像的 `box-shadow`、角外探出的朗读键都是后代内容，于是被行盒子边界削平。它裁的是后代盒子、不裁元素自身的 background 与 box-shadow，所以从外面顺着祖先查 `overflow` 永远是 `visible`，抬 `z-index` 也无效。修法是在插件里用更高特异性把它按回 `content-visibility:visible` + `contain:none`，公开版另附 `.bl-bubble` 同名规则兜底。旧方案 `padding:0 12px 12px 0` 已废弃：它只补了右下，左侧和上侧仍是 0，所以表现为「左边和上面也被截断」。
 - **「译」是台词行尾的胶囊**：`button.bl-tr-toggle` 在 `.fork-bubble-line` 流内，尺寸照 `.fork-bubble-mood` 配方但配色走中性主题色（`--fk-current-fg` 8% / `--fk-current-fgMuted`），不跟随角色色；译文放 `div.bl-tr-panel`，点开才显示。
 - **除台词与新增元素外不覆盖原生排版**：文本 `1em/1.5`、头像字号 `1.3em` 全部交回原生；只保留 `--bubble-color` 相关的着色。
-- **气泡间距是唯一被接管的排版量**：`appearance.gap`（默认 `1.15em`，0.4.x 写死 `.8em`）**变量 + 内联双写**——既写到 `body` 的 `--bl-gap`（驱动 `.bl-bubbles{gap}` 与 `.dsh-tavern-story-body .bl-bubbles+.bl-bubbles{margin-top}`），也在每个 `.bl-bubbles` 上直接内联 `style.gap`，新容器创建时就带上。后者是为了不依赖页面里的样式表是否为最新（热重载不重载页面，旧 `<style>` 可能还在）。写法：`'1.15em'` / `1.15`（当 em）/ `'18px'` / `'.6em'`（前导 0 可省）；超出 0.4–3em（或 6–48px）一律退回默认。面板「排版 › 气泡间距」有 6 档预设。
-  - **0.5.6 修了一个真 bug**：`normalizeGap` 旧正则要求首位必须是数字，面板里的 `.6em` / `.8em` 被判成无效值静默回落默认，选中这两档时变量根本没变——这是「间距完全不生效」的一半原因；另一半是那次修复之前页面还在跑旧脚本，需要刷新一次。
-  - 宿主 `.fork-bubbles{gap:.8em}` 的特异性是 (0,1,0)，低于我们的 `body .bl-bubbles` (0,1,1)，**覆盖关系不是病因**（这一点查过，别再往宿主上找）。
+- **气泡间距是唯一被接管的排版量**：`appearance.gap`，默认 `1.15em`（0.4.x 写死 `.8em`）。描写法：`'1.15em'` / `1.15`（当 em）/ `'18px'` / `'.6em'`（前导 0 可省）；超出 0.4–3em（或 6–48px）一律退回默认。面板「排版 › 气泡间距」有 6 档。
+  - **两条路径，间距来源不同**——这是 0.5.7 才理清的关键：
+    - `.bl-bubbles.bl-single`：原文层每命中一句就建一个容器，里面**只有一颗气泡**，单子元素 flex 里 `gap` 恒为 0，只能靠 `padding-block: calc(var(--bl-gap) / 2)` 承担，相邻两颗各出一半、合计一个 gap。用 padding 而不是 margin，是因为 margin 会与宿主段落合并（collapse），要么被吃掉要么翻倍。
+    - 不带 `bl-single` 的 `.bl-bubbles`：整轮重渲染的 React 路径，可能真有多颗气泡，继续用 flex `gap`。
+  - 落地方式是**变量 + 内联双写**：`body` 上写 `--bl-gap`，同时把值直接内联到每个容器（`gap` 或 `paddingTop/Bottom`），新容器创建时就带上——不依赖页面里的样式表是否为最新（热重载不重载页面，旧 `<style>` 可能还在）。
+  - **踩过的两个坑**（都记在开发记录 M/N 节）：`normalizeGap` 旧正则要求首位是数字，`.6em` / `.8em` 被判无效静默回落；更根本的是 `gap` 从一开始就写在了单子元素容器上，改多少都不会动。
+  - 宿主 `.fork-bubbles{gap:.8em}` 特异性 (0,1,0)，低于 `body .bl-bubbles` (0,1,1)，**覆盖关系不是病因**，别再往宿主上找。
   - **基准值取自内置气泡**（宿主 `client.js` 打包 CSS）：`.fork-bubbles{gap:.8em}` + `.fork-bubble{margin:.2em 0}`，纵横两处相加的视觉间距约 **1.2em**；`.fork-bubble{gap:.65em}` 是头像与正文的水平间距，与纵向无关。
   - 我们的行盒子是 `.fork-bubble.bl-bubble`，`.2em` 的 margin 一直生效，所以 `gap` 是**加在** .2em×2 之上的：`appearance.gap = .8em` 时与内置完全一致（视觉 1.2em），默认 `1.15em` 相当于内置的 1.29 倍（视觉 1.55em）。
   - 为什么接管：内置一段话算一个气泡，这里把每句拆成一个气泡，同样的间距下气泡数量翻数倍，`.8em` 在中文全角行高下就看不出分隔了。

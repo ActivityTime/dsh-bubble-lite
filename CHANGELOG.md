@@ -16,6 +16,16 @@
 
 ---
 
+## 0.5.7 — 2026-12-19
+
+修复气泡间距「完全不存在任何效果」——**结构性错误：gap 用在了没有第二个子元素的容器上**。
+
+- 原文层每命中一句台词就 `buildBubble()` 出一个容器（`BubbleMarkerView` 一次渲染一颗），容器里只有一颗 `.fork-bubble`。单子元素的 flex 容器里 `gap` 恒等于 0，**把 `.8em` 调到 `1.8em` 布局也不会有任何变化**
+- 容器之间还夹着段尾 `<span>{tail}</span>`，所以 `.bl-bubbles+.bl-bubbles{margin-top}` 这条相邻兄弟规则基本也匹配不上，一并删除
+- 这类容器加 `.bl-single` 标记，改由 `padding-block: calc(var(--bl-gap) / 2)` 承担间距：相邻两颗各出一半，合计正好一个 gap。padding 不参与 margin 合并，不会被宿主段落的 margin 吃掉或放大
+- React 整轮容器（可能真有多颗气泡）继续用 flex `gap`，两条路径在 `applyGapVar()` 里分流
+- `gap.test.cjs` 49 项，新增「单颗容器必须走 padding」「CSS 把单颗容器的 gap 归零」「相邻 margin 规则不得回归」等结构护栏
+
 ## 0.5.6 — 2026-12-19
 
 修复「气泡间距完全不生效」。
