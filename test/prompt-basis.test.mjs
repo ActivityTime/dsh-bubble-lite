@@ -56,24 +56,25 @@ ok('提示词用〔〕且不含【】', /〔/.test(hostPrompt) && !/【/.test(ho
 const P = hostPrompt || ''
 ok('外层是 dialogue_bubble 标签', P.trimStart().startsWith('<dialogue_bubble>') && P.trimEnd().endsWith('</dialogue_bubble>'))
 
-const row = '〔名字〕（动作表情）〈配音译文〉「台词」'
+const row = '〔角色名〕（简短动作神态）〈日文假名配音〉「中文显示台词」'
 ok('四段模板一字不差', P.includes(row), row)
 
-const bullets = P.split('\n').filter((line) => /^- /.test(line))
-ok('规则 9 条', bullets.length === 9, '实际 ' + bullets.length + ' 条')
-ok('规则首句写明四段缺一不可', /每句话语必须四段齐全/.test(P) && /GAL引擎/.test(P))
-ok('要求配音写日文假名', /写日文假名/.test(P) && /避免中文/.test(P))
-ok('示例译文与约定一字不差', P.includes('〈ココは…ドコなの…？〉') && P.includes('〈彼女の病弱な様子は本当ニ可愛いな、抱きたいな…〉'))
-ok('要求台词写中文并允许 English 专有词', /第二组「」是屏幕上显示，写中文/.test(P) && /专有词可为English/.test(P))
-ok('说明独立成行', /独立成行：每行一个角色/.test(P) && /同一角色连说多句拆成多行/.test(P))
-ok('旁白不套气泡格式', /旁白、场景描写不要套此格式/.test(P))
-ok('内心独白用斜体', /内心独白也遵循此格式/.test(P) && /\*斜体\*/.test(P) && !/_斜体_/.test(P))
-ok('所有发言无例外（含广播）', /所有发言都必须如此/.test(P) && /包括广播等/.test(P))
+const numbered = P.split('\n').filter((line) => /^\d+\. /.test(line))
+ok('规则 6 条', numbered.length === 6, '实际 ' + numbered.length + ' 条')
+ok('声明是硬性格式且优先于前文排版', /硬性格式，优先于前文\/开场白的排版风格/.test(P))
+ok('覆盖所有角色发言（含独白、广播、通讯）', /含内心独白、广播、通讯/.test(P) && /否则前端引擎无法渲染/.test(P))
+ok('要求全角符号且禁止裸「」', /符号必须严格使用全角/.test(P) && /禁止裸「」/.test(P))
+ok('每行一句、同角色连说多句换行拆分', /每行只写一句台词/.test(P) && /同一角色连说多句请换行拆分/.test(P))
+ok('配音只写日文假名供 TTS，禁用简体中文', /只写日文假名供 TTS 朗读/.test(P) && /禁用简体中文/.test(P))
+ok('台词写中文、专有名词可用英文', /屏幕显示的中文台词/.test(P) && /专有名词可用英文/.test(P))
+ok('内心独白注明心想/暗想并用斜体', /内心独白同样使用此格式/.test(P) && /心想\/暗想/.test(P) && /\*斜体\*/.test(P) && !/_斜体_/.test(P))
+ok('要求不破坏选项栏/状态栏', /勿破坏选项栏\/状态栏/.test(P))
+ok('含正反示例标记', P.includes('❌') && P.includes('✅'), '')
 
 // ── 示例三行 ──────────────────────────────────────────────────────────────
 const examples = P.split('\n')
   .map((line) => line.trim())
-  .filter((line) => /^〔.+〕（.+）〈.+〉「.+」$/.test(line) && !line.startsWith('〔名字〕'))
+  .filter((line) => /^〔.+〕（.+）〈.+〉「.+」$/.test(line) && !/^〔(名字|角色名)〕/.test(line))
 ok('示例有 3 行完整气泡', examples.length === 3, '实际 ' + examples.length + ' 行')
 ok('示例含旁白混排', /雨声没有停/.test(P))
 ok('示例含凯尔的两句', (P.match(/〔凯尔〕/g) || []).length === 2)
