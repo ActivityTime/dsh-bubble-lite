@@ -197,6 +197,15 @@ function collect(pattern, text) {
   const spacedHits = collect(pattern, spaced)
   ok('段间空白仍命中', spacedHits.length === 1 && spacedHits[0] === spaced, JSON.stringify(spacedHits))
 
+  // 0.5.8：名字带破折号（身份前缀「新来的灰斗篷——阿离」）也要走通候选正则 + markerRender
+  const dashLine = '〔新来的灰斗篷——阿离〕（从栅顶跳下来，斗篷下摆扫过湿泥）〈……親方が心配してた。〉「……亲方担心。」'
+  const dashHits = collect(pattern, dashLine)
+  ok('名字带破折号候选命中', dashHits.length === 1 && dashHits[0] === dashLine, JSON.stringify(dashHits))
+  const dashRendered = dashHits.length === 1 ? markerRender({ match: dashHits[0], gameId: 's1', turn: 3, streaming: false }) : null
+  ok('名字带破折号 markerRender 出组件', !!dashRendered && !!dashRendered.props && !!dashRendered.props.payload
+    && dashRendered.props.payload.name === '新来的灰斗篷——阿离',
+    dashRendered && dashRendered.props && dashRendered.props.payload && dashRendered.props.payload.name)
+
   const splitCase = '【Luna】（歪了歪头）〈Kokuin-shitsu? Naze, soko ni?〉「刻印室？为什么刻在那呀？」'
   const splitHits = collect(pattern, splitCase)
   ok('?〉 序列不被切开', splitHits.length === 1 && splitHits[0] === splitCase, JSON.stringify(splitHits))

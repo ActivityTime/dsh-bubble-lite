@@ -95,6 +95,10 @@ ok('台词后还有字→不是气泡', parseBubbleLine('【露娜】（抬手�
 ok('名字带句读→不是气泡', parseBubbleLine('【注意，这里有问题】（抬手）「台词」') === null, '')
 ok('名字里再出现【→不是气泡', parseBubbleLine('【露娜【】（抬手）「台词」') === null, '')
 ok('超长名字→不是气泡', parseBubbleLine('【' + '很'.repeat(20) + '】（抬手）「台词」') === null, '')
+// 6b. 名字可含破折号（身份前缀）：「新来的灰斗篷——阿离」：0.5.8
+const dashName = parseBubbleLine('〔新来的灰斗篷——阿离〕（从栅顶跳下来，斗篷下摆扫过湿泥）〈……親方が心配してた。〉「……亲方担心。」')
+ok('名字带破折号——能解析', !!dashName && dashName.name === '新来的灰斗篷——阿离'
+  && dashName.action === '从栅顶跳下来，斗篷下摆扫过湿泥', JSON.stringify(dashName && { name: dashName.name, action: dashName.action }))
 
 // 7. 括号内任意嵌套、任意字符都不影响结构判定
 const nestAction = parseBubbleLine('【露娜】（他笑了（歪了歪头），又把手收回去）「好了。」')
