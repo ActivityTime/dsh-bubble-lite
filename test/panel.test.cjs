@@ -71,7 +71,7 @@ const React = {
   useCallback(fn) { return fn },
 }
 
-const BUILDIN = '【名字】（动作表情）〈配音译文〉「台词」'
+const BUILDIN = '〔名字〕（动作表情）〈配音译文〉「台词」'
 const calls = []
 const saves = []
 const tavernUi = {
@@ -219,7 +219,7 @@ const posts = () => calls.filter((c) => c.args && c.args.action === 'write')
       openBtn.props.onClick()
       await tick(5)
       const body = byClass(renderTree, 'bl-inject-body')[0]
-      ok('展开后显示真正注入的全文', !!body && /【名字】/.test(textOf(body)), body ? textOf(body).slice(0, 16) : '')
+      ok('展开后显示真正注入的全文', !!body && /〔名字〕/.test(textOf(body)), body ? textOf(body).slice(0, 16) : '')
       buttonByText(renderTree, '收起').props.onClick()
       await tick(5)
       ok('可以收起', !byClass(renderTree, 'bl-inject-body').length, '')
@@ -267,7 +267,7 @@ const posts = () => calls.filter((c) => c.args && c.args.action === 'write')
   {
     buttonByText(renderTree, '填入当前生效').props.onClick()
     const gTa = textarea(byClass(renderTree, 'bl-lib')[1])
-    ok('「填入当前生效」把生效文本填进编辑框', String(gTa.props.value).includes('【名字】'), String(gTa.props.value).slice(0, 12))
+    ok('「填入当前生效」把生效文本填进编辑框', String(gTa.props.value).includes('〔名字〕'), String(gTa.props.value).slice(0, 12))
   }
   {
     const before = calls.length

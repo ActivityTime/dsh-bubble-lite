@@ -147,9 +147,9 @@ function run(text, label) {
   ok('尾随文字还原一字不差', p.textContent === src, JSON.stringify(p.textContent))
 }
 
-// 9. 严格形态之外不认：半角 / 〔〕 / 『』
+// 9. 严格形态之外不认：半角 / ［］全角方括号 / 『』（〔〕自 0.5.0 起是合法名字符，不再属于"非法"）
 {
-  const src = '【A】(抬手)「台词」\n【B】（抬手）〔キミ〕「台词」\n【C】（抬手）『台词』'
+  const src = '【A】(抬手)「台词」\n【B】（抬手）［キミ］「台词」\n【C】（抬手）『台词』'
   const p = makeParagraph(src)
   const before = p.innerHTML
   ok('非严格括号不拆', decorateTextNode(p.firstChild, 's1') === false && p.innerHTML === before, '')

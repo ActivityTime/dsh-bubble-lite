@@ -49,15 +49,14 @@ ok('宿主侧从 lib/format-prompt.md 读取', host.includes("'./format-prompt.m
 ok('宿主侧按文件 mtime 判断变更', host.includes('statSync') && host.includes('mtimeMs'))
 ok('宿主侧每次解析都现取默认值', /defaultPrompt\(\)/.test(host) && !/text: FORMAT_PROMPT/.test(host))
 
-// 旧格式残留一律不允许
-ok('没有 $bubble 旧格式', !/\$bubble\[/.test(host) && !/\$bubble\[/.test(client))
-ok('没有 〔〕 旧括号写法', !/〔/.test(hostPrompt) && !/〔/.test(hostPrompt))
+// 提示词只教新格式〔〕，不许再出现旧【】
+ok('提示词用〔〕且不含【】', /〔/.test(hostPrompt) && !/【/.test(hostPrompt))
 
 // ── 内容锁：四段格式 ──────────────────────────────────────────────────────
 const P = hostPrompt || ''
 ok('外层是 dialogue_bubble 标签', P.trimStart().startsWith('<dialogue_bubble>') && P.trimEnd().endsWith('</dialogue_bubble>'))
 
-const row = '【名字】（动作表情）〈配音译文〉「台词」'
+const row = '〔名字〕（动作表情）〈配音译文〉「台词」'
 ok('四段模板一字不差', P.includes(row), row)
 
 const bullets = P.split('\n').filter((line) => /^- /.test(line))
@@ -74,15 +73,15 @@ ok('所有发言无例外（含广播）', /所有发言都必须如此/.test(P)
 // ── 示例三行 ──────────────────────────────────────────────────────────────
 const examples = P.split('\n')
   .map((line) => line.trim())
-  .filter((line) => /^【.+】（.+）〈.+〉「.+」$/.test(line) && !line.startsWith('【名字】'))
+  .filter((line) => /^〔.+〕（.+）〈.+〉「.+」$/.test(line) && !line.startsWith('〔名字〕'))
 ok('示例有 3 行完整气泡', examples.length === 3, '实际 ' + examples.length + ' 行')
 ok('示例含旁白混排', /雨声没有停/.test(P))
-ok('示例含凯尔的两句', (P.match(/【凯尔】/g) || []).length === 2)
+ok('示例含凯尔的两句', (P.match(/〔凯尔〕/g) || []).length === 2)
 
 // 示例本身必须自洽：每行的名字括号闭合、四段齐全
 let badExample = ''
 for (const line of examples) {
-  if (!/^【[^】]+】（[^）]+）〈[^〉]+〉「[^」]+」$/.test(line.trim())) { badExample = line; break }
+  if (!/^〔[^〕]+〕（[^）]+）〈[^〉]+〉「[^」]+」$/.test(line.trim())) { badExample = line; break }
 }
 ok('示例每行括号都闭合', badExample === '', badExample)
 

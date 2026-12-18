@@ -34,6 +34,14 @@ const { parseBubbleLine, splitBlock, hasMarker, mergeConfig, colorFor } = loaded
 const results = []
 const ok = (label, pass, detail) => results.push({ label, pass, detail })
 
+// 0. 新格式〔〕：解析层必须认；旧【】同时保留兼容
+const new1 = parseBubbleLine('〔露娜〕（抬眼）〈キミ〉「你终于醒了。」')
+ok('新格式〔〕四段', new1 && new1.action === '抬眼' && new1.translation === 'キミ' && new1.text === '你终于醒了。', JSON.stringify(new1))
+const new2 = parseBubbleLine('〔露娜〕「你终于醒了。」')
+ok('新格式〔〕纯台词', new2 && new2.text === '你终于醒了。', JSON.stringify(new2))
+const oldCompat = parseBubbleLine('【露娜】「旧格式仍认」')
+ok('旧格式【】仍兼容', oldCompat && oldCompat.text === '旧格式仍认', JSON.stringify(oldCompat))
+
 // 1. 五种合法形态（严格形态：段与段紧挨着，只允许空格/制表符）
 const form1 = parseBubbleLine('【露娜】（捋了下鬓发）〈ココハ…ドコナノ…？〉「这儿…是哪儿呀…」')
 ok('形态1 动作+译文+台词', form1 && form1.action === '捋了下鬓发'
