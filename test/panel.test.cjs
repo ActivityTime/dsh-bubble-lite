@@ -176,10 +176,10 @@ const posts = () => calls.filter((c) => c.args && c.args.action === 'write')
   ok('根节点是 bl-settings', tree.type === 'div' && tree.props.className === 'bl-settings', tree.props.className)
 
   const kids = Array.isArray(tree.props.children) ? tree.props.children : [tree.props.children]
-  ok('直接子元素 10 个（标题 + 说明 + 8 个分区）', kids.length === 10, String(kids.length))
+  ok('直接子元素 11 个（标题 + 说明 + 9 个分区）', kids.length === 11, String(kids.length))
 
   const blocks = byClass(tree, 'bl-lib')
-  ok('八个分区（随机颜色、朗读各单开一栏）', blocks.length === 8, String(blocks.length))
+  ok('九个分区（排版、随机颜色、朗读各单开一栏）', blocks.length === 9, String(blocks.length))
 
   // ── 核心：没有全局保存按钮 ────────────────────────────────────────────────
   const head = kids[0]
@@ -278,10 +278,29 @@ const posts = () => calls.filter((c) => c.args && c.args.action === 'write')
   }
   buttonByText(renderTree, '这一局').props.onClick()
 
+  // ── 排版：气泡间距（按标题找，别用序号）────────────────────────────────────
+  {
+    const layoutBlock = byClass(renderTree, 'bl-lib').find((b) => /排版/.test(textOf(b)))
+    const sels = layoutBlock ? walk(layoutBlock, (n) => n.type === 'select') : []
+    ok('排版分区有一个间距下拉', sels.length === 1, String(sels.length))
+    const opts = layoutBlock ? walk(layoutBlock, (n) => n.type === 'option').map((o) => o.props.value) : []
+    ok('间距档位含默认档 1.15em 与 0.4.x 旧值 .8em',
+      opts.indexOf('1.15em') >= 0 && opts.indexOf('.8em') >= 0, opts.join(','))
+    if (sels.length === 1) {
+      const before = posts().length
+      sels[0].props.onChange({ target: { value: '1.45em' } })
+      await tick(5)
+      ok('换间距立刻发出保存请求', posts().length === before + 1, String(posts().length - before))
+      // 复位，后面的断言仍按默认档走
+      sels[0].props.onChange({ target: { value: '1.15em' } })
+      await tick(5)
+    }
+  }
+
   // ── 头像样式：选完立刻保存 ────────────────────────────────────────────────
-  const lookBlock = byClass(renderTree, 'bl-lib')[2]
-  ok('头像样式分区有两个下拉', walk(lookBlock, (n) => n.type === 'select').length === 2,
-    String(walk(lookBlock, (n) => n.type === 'select').length))
+  const lookBlock = byClass(renderTree, 'bl-lib').find((b) => /头像样式/.test(textOf(b)))
+  ok('头像样式分区有两个下拉', !!lookBlock && walk(lookBlock, (n) => n.type === 'select').length === 2,
+    lookBlock ? String(walk(lookBlock, (n) => n.type === 'select').length) : 'missing')
   ok('头像样式写明即时生效', /立刻生效/.test(textOf(lookBlock)), '')
   {
     const styleSel = walk(lookBlock, (n) => n.type === 'select')[0]

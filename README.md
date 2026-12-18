@@ -97,7 +97,7 @@ DSHT 的酒馆插件就是 `profile-data/tavern/data/plugins/<文件夹>` 下的
   "format": { "open": "〔", "close": "〕" },
   "speech": { "enabled": true, "mode": "library", "serviceId": "", "stripQuotes": true },
   "display": { "translation": true },
-  "appearance": { "avatarSize": "4.2em", "radius": ".7em", "palette": ["#c06a5c", "#5277a8", "#4e9080"] },
+  "appearance": { "avatarSize": "4.2em", "radius": ".7em", "gap": "1.15em", "palette": ["#c06a5c", "#5277a8", "#4e9080"] },
   "characters": [
     {
       "name": "露娜",
@@ -244,6 +244,7 @@ DSHT 的酒馆插件就是 `profile-data/tavern/data/plugins/<文件夹>` 下的
 - **朗读键挂在头像盒内部，几何自己写**：位置照内置（角外 3px + 命中区差的一半 = 探出 7px），但宿主节点必须是 `.fork-bubble-avatar` 而不是 `.fork-bubble-portrait`——后者是直接子节点时，绘制会被削在头像底边那条线上（实测圆盘下半切平；换成 30px 红方块同样被切；加内边距无效；克隆到 `body` 或塞进头像盒里则完整）。代价是内置几何全绑在 `.fork-bubble-portrait>.fork-voice-button` 上会一起失效，所以规则要成套重写：`--voice-disc:22px`/`--voice-hit:30px`、absolute + grid 居中、`border-radius:50%`、appearance 复位、`>svg` 12px、粗指针 24/36 覆盖；`data-voice-state="playing"` 的三层声波动画不受影响（`@keyframes fork-voice-wave` 是全局的）。圆盘观感改成**厚玻璃小钮**：`border:0`（不做整圈描边——整圈就是白边的来源）、奶油底色掺 14% 角色色的渐变底 `96%→84%`（几乎做实，透光感交给 `backdrop-filter`，不再用低 alpha 换）、`backdrop-filter: blur(9px) saturate(1.55)` 让玻璃自己吸住底下的头像色（所以既不会白也不会黑）、立体靠「`inset 0 1px 0` 顶部细高光 + `inset 0 -1px 0` 底部暗线 + 三层落影 `0 1px 2px/.2`、`0 3px 8px -1px/.3`、`0 6px 14px -4px/.24`」，图标用深墨 `color-mix(--voice-chip-ink 88%, 角色色)`。走过的两个极端都留着当反例：近白盘面 + 近白外圈 = 一圈白边（像贴纸边，被否决两次）；深墨实心盘 = 压在彩色头像上一块黑补丁（也被否决）。悬停/is-current/playing 只调玻璃浓度与描边式外环，形状不动。
 - **裁切真凶已定案：宿主给每个气泡行加了 `content-visibility:auto`**。内置 bundle 里有一条 `body.dsh-tavern-shell-active [data-slot="conversation.view"] .dsh-tavern-assistant .fork-bubbles>*{content-visibility:auto;contain-intrinsic-size:auto 120px}`，会命中我们每个 `.fork-bubble.bl-bubble` 行盒子。`content-visibility:auto` 隐式生成 layout/style/**paint** 三种包含，paint 包含把**后代**的绘制裁到自身 padding box——头像的 `box-shadow`、角外探出的朗读键都是后代内容，于是被行盒子边界削平。它裁的是后代盒子、不裁元素自身的 background 与 box-shadow，所以从外面顺着祖先查 `overflow` 永远是 `visible`，抬 `z-index` 也无效。修法是在插件里用更高特异性把它按回 `content-visibility:visible` + `contain:none`，公开版另附 `.bl-bubble` 同名规则兜底。旧方案 `padding:0 12px 12px 0` 已废弃：它只补了右下，左侧和上侧仍是 0，所以表现为「左边和上面也被截断」。
 - **「译」是台词行尾的胶囊**：`button.bl-tr-toggle` 在 `.fork-bubble-line` 流内，尺寸照 `.fork-bubble-mood` 配方但配色走中性主题色（`--fk-current-fg` 8% / `--fk-current-fgMuted`），不跟随角色色；译文放 `div.bl-tr-panel`，点开才显示。
-- **除台词与新增元素外不覆盖原生排版**：间距 `.8em`、文本 `1em/1.5`、头像字号 `1.3em` 全部交回原生；只保留 `--bubble-color` 相关的着色。
+- **除台词与新增元素外不覆盖原生排版**：文本 `1em/1.5`、头像字号 `1.3em` 全部交回原生；只保留 `--bubble-color` 相关的着色。
+- **气泡间距是唯一被接管的排版量**：`appearance.gap`（默认 `1.15em`，0.4.x 写死 `.8em`）写到 `body` 的 `--bl-gap`，同时驱动 `.bl-bubbles{gap}` 与 `.dsh-tavern-story-body .bl-bubbles+.bl-bubbles{margin-top}`。写法：`'1.15em'` / `1.15`（当 em）/ `'18px'`；超出 0.4–3em（或 6–48px）一律退回默认。面板「排版 › 气泡间距」有 6 档预设。为什么接管：连排多句时 `.8em` 在中文全角行高下糊成一片，找不到分隔。
 
 
