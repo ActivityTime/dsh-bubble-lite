@@ -12,7 +12,21 @@
 | 0.2 | 渲染方式换成原文层 marker，DOM 退为兜底 | 0.2.0 – 0.2.6 |
 | 0.3 | 朗读归位：合成全交宿主语音服务 | 0.3.0 |
 | 0.4 | 人物音色、通用声音入口、外观（字效 × 底板）、正则收紧 | 0.4.0 – 0.4.7 |
-| 0.5 | 名字标记 `〔〕`、气泡间距可调、样式注入修复、提示词定稿 | 0.5.0 – 0.5.8 |
+| 0.5 | 名字标记 `〔〕`、气泡间距可调、样式注入修复、提示词定稿、开关状态防回退 | 0.5.0 – 0.5.9 |
+
+---
+
+## 0.5.9 — 2026-12-19
+
+用户报「修改世界书时，气泡渲染会消失；一直持续到刷新/再次操作才恢复，消失时消息区显示原始 `〔名字〕（动作）「台词」` 文本」。
+
+- 定位（静态读宿主 + 日志取证）：宿主保存世界书会 `notifyTavernDataChanged(["worldbooks","cards"])` → `liveTavernView.invalidate()` → 重拉 `getSession` → 消息行重渲。消息行重渲那一刻会同步调 `markerRender`，任何一票否决都会让宿主把该段落成**静态原文 span**；之后插件侧的 `notifyConfig()` 只唤醒 `BubbleNodeHost`，**不会**让宿主行重渲 → 原文卡到下次刷新/视图变化（结构性死锁）
+- 插件侧最可疑的闸门：`watchState` 推送直接 `gameState.set(id, data.enabled)`，一个滞后的 `{enabled:false}` 快照即可把开关压成 false（此时正好赶上世界书保存后的重渲就卡死）。宿主 `resolve()`/`publish()` 经核实不会算错，未证实该快照何时会滞后
+- 修复 1：`watchState` 推送不再无条件覆盖——`true` 立即采信；`false` 仅在本地还不是 `true` 时采信，否则不覆盖、交给 `refreshGameState` 的权威查询（`action:'state'`）裁决
+- 修复 2：`refreshGameState` 成功落地后补一次 `notifyRender()`（此前只 `notifyConfig()`，原文层气泡组件不一定会重建）
+- 修复 3：`exports.apply` 增加「宿主数据变更后自愈」effect：监听 `dsh-tavern-data-changed` / `dsh-tavern-card-plugins-changed` / `dsh-tavern-user-plugins-changed` / `dsh-tavern-plugin-graph-applied` / `focus` / `visibilitychange(visible)`（300ms 节流）→ 强制权威重查本局开关 + `repaintBubbles()`（测试 VM 无 `addEventListener` 时自动跳过）
+- 修复 4：`markerRender` 各回落分支留节流取证线索（`[dsh-bubble-lite] 气泡回落原文：<因由>`，同因由同会话 10 秒一条，不刷屏）；「本局开关未知」时顺手补一次权威查询
+- 测试：全套 16 个测试文件通过（`marker`/`panel`/`render` 均含 apply 路径）
 
 ---
 
