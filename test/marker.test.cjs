@@ -2,7 +2,8 @@
 //   1) 正则只负责框候选：五种严格形态都要命中，缺「台词」的不许命中
 //   2) 候选里的括号要完整：?〉 这种序列不能被切开（这是旧 DOM 路径的病根）
 //   3) 不吞下一颗气泡：一行两条、跨行两条都要各自命中
-//   4) markerRender 只做判定：streaming / 开关关 / 解析不成立 一律返回 null（原文照显）
+//   4) markerRender 只做判定：streaming / 解析不成立 / 无会话 一律返回 null（原文照显）；
+//      0.5.10 起「本局开关未知 / 为关」不再返回 null，而是返回可自愈的占位组件（见 marker-gate.test.cjs）
 const fs = require('fs')
 const path = require('path')
 

@@ -12,7 +12,21 @@
 | 0.2 | 渲染方式换成原文层 marker，DOM 退为兜底 | 0.2.0 – 0.2.6 |
 | 0.3 | 朗读归位：合成全交宿主语音服务 | 0.3.0 |
 | 0.4 | 人物音色、通用声音入口、外观（字效 × 底板）、正则收紧 | 0.4.0 – 0.4.7 |
-| 0.5 | 名字标记 `〔〕`、气泡间距可调、样式注入修复、提示词定稿、开关状态防回退 | 0.5.0 – 0.5.9 |
+| 0.5 | 名字标记 `〔〕`、气泡间距可调、样式注入修复、提示词定稿、开关状态防回退、启动竞态自愈 | 0.5.0 – 0.5.10 |
+
+---
+
+## 0.5.10 — 2026-12-21
+
+用户报「最新会话回复气泡渲染失效」：DSHT 10:29 重启后那一次页面加载里，消息区 80 条全是原始 `〔…〕` 文本、朗读键 0 个；10:53 重启应用后气泡自动恢复 80/80。
+
+- 取证（只读，未改宿主）：日志 02:28–02:30Z 宿主重启后，bubble-lite 02:30:23 `apply`、02:30:24 `原文层文本标记已注册`、**02:30:25 出现一次 `气泡回落原文：本局开关未知`**，此后到重启前再无任何 `markerRender` 日志；renderer 无任何异常栈，聊天数据（`session.message.turn`、`index.json` 的 `mode:"story"`）与插件数据（`cardDefaults` 开启）均正常；10:53 重启后的新加载日志里没有 `本局开关未知`，UIA 实测 `朗读这一句` 80 个、原始文本 0 条
+- 根因：**启动竞态 + 宿主静态回落**。页面加载时消息行先于插件「本局开关」RPC 返回就渲染了，`markerRender` 在开关未知时 `return null` → 宿主 `TavernPluginMarker` 把该段固化成静态 `<span>{原文}</span>`（`rendered == null ? fallback : ...`）。此后就算 `refreshGameState` 拿到 `enabled:true` 并 `notifyRender()`，**宿主消息行也不会重跑 `marker.render`**（除非它自己重渲）→ 整场气泡卡在原文，直到刷新/重启
+- 修复：`markerRender` 在「本局开关未知 / 为关」时不再 `return null`，改为返回订阅开关版本的组件 `MarkerSwitchGate`：
+  - 开关未开 → 渲染与宿主回落同形的 `<span>{原文}</span>`（视觉一致）
+  - 开关变 `true`（`refreshGameState` / `watchState` 推送都会 `notifyRender()` 抬版本）→ 该组件原地重算，经 `bubbleElementFor()` 直出气泡，不依赖宿主行重渲
+  - 气泡解析（`bubbleAt` / 尾巴含开符）拆成 `bubbleElementFor(match, sessionId)` 供两条路径复用；`streaming` / 无会话 / 解析不成立仍返回 `null`
+- 测试：新增 `test/marker-gate.test.cjs`（9 项）——未知态不返回 null、未知态原文 span、解析 true 后原地变气泡、开关为关返回占位组件、推送 true 自愈；全套 17 个测试文件通过（assets 64 / avatar 53 / card-default 39 / colors 61 / gap 49 / host 64 / marker-gate 9 / marker 36 / md-render 20 / multiline 24 / panel 79 / parser 64 / prompt-basis 26 / promptview 16 / render 39 / ui-state 17 / voice 92）
 
 ---
 
