@@ -12,7 +12,35 @@
 | 0.2 | 渲染方式换成原文层 marker，DOM 退为兜底 | 0.2.0 – 0.2.6 |
 | 0.3 | 朗读归位：合成全交宿主语音服务 | 0.3.0 |
 | 0.4 | 人物音色、通用声音入口、外观（字效 × 底板）、正则收紧 | 0.4.0 – 0.4.7 |
-| 0.5 | 名字标记 `〔〕`、气泡间距可调、样式注入修复、提示词定稿、开关状态防回退、启动竞态自愈 | 0.5.0 – 0.5.10 |
+| 0.5 | 名字标记 `〔〕`、气泡间距可调、样式注入修复、提示词定稿、开关状态防回退、启动竞态自愈、自动分段拼回、EJS 模板层纳入装饰、弯引号台词容错 | 0.5.0 – 0.5.12 |
+
+---
+
+## 0.5.12 — 2026-12-31
+
+用户报「最新会话有些没有渲染，偶尔会全局渲染失效」，例：`〔佐仓美冬〕（…）〈え、あの耳ほんもの？コスプレかなんか？` / `〉「诶，那耳朵是真的吗？还是什么cosplay？」`。
+
+现场：H5 会话 `chat-mxtwh19j-ftm4ja`（`Luna测试角色卡`），楼层 `turn:69` / `turn:70` 是 `html` 模式消息。实测两个独立问题：
+
+1. **宿主 EJS 模板层（`.dsh-tavern-script-layer`）被插件整层跳过**（主因）
+   - 宿主 `TavernScriptLayerPart` 每组正文渲染两份：native（React 原文层）＋ `.mes_text.dsh-tavern-script-layer`（克隆层）；`mountTavernScriptLayer()` 挂载时先克隆 native 到 layer 并隐藏 layer，layer 一旦被改动（引号着色/脚本）就接管显示（layer 显示、native `hidden`），用户看到的就是 layer
+   - 插件 0.5.11 的 `decorateBubbles` 第 2 步（`!inScriptLayer(holder)`）、第 2.5 步（`mergeSplitBubbleBlocks` 里 `el/sib.closest('.dsh-tavern-script-layer')`）、第 3 步的 `if (inScriptLayer(body))` 都把 layer 排除；只有第 3 步 `decorateBlock` 没挡 layer，所以 layer 里只有**完整单块**的行能出气泡
+   - 于是自动分段切碎的行在可见层全未渲染：`turn:69` 可见层 3+1 颗气泡、残留 25 处原文（隐藏 native 22+7 颗 0 残留）；`turn:70` 可见层 5 颗 + 9 处残留
+   - 修复：删掉 `inScriptLayer` 及全部 script-layer 排除，layer 与 native 一样走第 2 / 2.5 / 3 步装饰（layer 本就是原文层的克隆，改动它只会正常触发宿主接管）
+2. **弯引号台词的闭引号写成 `”`**（模型偶尔漂移）
+   - `turn:70` 有 9 行形如 `〔奈绪〕（慢慢说）〈ほんやく〉「…别给错人。”`、`〔露娜〕（追问）〈ほんやく〉“那扇门里锁的是什么人，你见过吗？”`：开符是 `「` 或 `“`，收尾却是 `”`，解析器只认 `「…」` 同符配对 → payload 为 null → 两层都回落原文
+   - 修复：`bubbleAtForm` 在 `take('「','」')` 配不上时，若当前字符是 `「` 或 `“`，在当前行内找 `”` 收尾（不跨行）；正常 `「…」`、无收尾的残句、普通正文里的弯引号行为不变
+
+### 测试
+
+- 新增 `test/script-layer.test.cjs`（17 项全过）：script-layer 内跨块拼回 / 台词贯通 / 旁白不动 / 幂等 / `dropBubble` 还原；script-layer 文本节点正常装饰；`「…”`、`“… ”` 解析成功；正常 `「…」` 不变；无收尾仍不解析；普通正文弯引号不误认；多行文本节点弯引号收尾不吞下一行
+- 全套 19 个测试文件通过（18 个旧文件 + 1 个新增）
+
+### 部署与实机复验
+
+- `部署-酒馆.ps1 -NoWait` 部署到 `E:\MyWorkSpace\.dsh\profile-data\tavern\data\plugins\dsh-bubble-lite`（`CLIENT_VERSION`/`package.json` = 0.5.12，与仓库同哈希）
+- 内置浏览器刷新 `http://192.168.1.76:3081/` 后复验：`turn:69` 可见 layer 22+7 颗、0 残留；`turn:70` 12+14 颗、0 残留；全页 `.bl-bubble` 110 颗，抽查 3 条弯引号气泡台词显示正常、无 `”` 残留在气泡末尾
+- 浏览器端脚本无 HMR，需刷新页面/重启 DSH 才加载 0.5.12
 
 ---
 
