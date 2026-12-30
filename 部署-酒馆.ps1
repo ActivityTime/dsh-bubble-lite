@@ -42,6 +42,15 @@ function Show-Latest([int]$take = 3) {
     ForEach-Object { try { $j = $_ | ConvertFrom-Json; "{0}  {1}" -f $j.time, ([string]$j.message) } catch {} }
 }
 
+function Remove-DeployDir([string]$path) {
+  $item = Get-Item -LiteralPath $path -Force
+  if ($item.LinkType) { [IO.Directory]::Delete($path); return }
+  # 先清只读属性：.git 的 pack/对象文件是只读的，直接 Remove-Item 会抛「目录不是空的」
+  Get-ChildItem -LiteralPath $path -Recurse -Force -ErrorAction SilentlyContinue |
+    ForEach-Object { try { $_.Attributes = 'Normal' } catch {} }
+  Remove-Item -LiteralPath $path -Recurse -Force
+}
+
 function Test-PatchEntry {
   if (-not (Test-Path $PatchFile)) { return $false }
   return [bool](Select-String -Path $PatchFile -Pattern "tavern-user-plugin-$name" -Quiet)
@@ -49,8 +58,7 @@ function Test-PatchEntry {
 
 if ($Remove) {
   if (Test-Path $dst) {
-    $item = Get-Item $dst -Force
-    if ($item.LinkType) { [IO.Directory]::Delete($dst) } else { Remove-Item $dst -Recurse -Force }
+    Remove-DeployDir $dst
     "已删除部署目录：$dst"
   } else { "部署目录本来就不存在：$dst" }
   Start-Sleep -Seconds 4
@@ -60,8 +68,7 @@ if ($Remove) {
 
 # 1) 先删：让 Tavern 移除条目并卸载旧实例
 if (Test-Path $dst) {
-  $item = Get-Item $dst -Force
-  if ($item.LinkType) { [IO.Directory]::Delete($dst) } else { Remove-Item $dst -Recurse -Force }
+  Remove-DeployDir $dst
   "已清掉旧部署目录（触发卸载）"
   Start-Sleep -Seconds 3
 } else {
@@ -70,7 +77,7 @@ if (Test-Path $dst) {
 
 # 2) 再放：复制源码（排除文档、备份、测试、依赖）
 #    docs/ 与 _archive/ 只是本地资料，运行目录不需要；备份目录体积大且不入库。
-$null = robocopy $src $dst /E /XD '_backup-*' 'test' 'node_modules' 'docs' '_archive' /XF '*.bak-*' '部署-酒馆.ps1' /NFL /NDL /NJH /NJS /NP
+$null = robocopy $src $dst /E /XD '.git' '_backup-*' 'test' 'node_modules' 'docs' '_archive' /XF '*.bak-*' '部署-酒馆.ps1' /NFL /NDL /NJH /NJS /NP
 if ($LASTEXITCODE -ge 8) { throw "robocopy 失败（exit=$LASTEXITCODE）" }
 "已复制到：$dst"
 

@@ -16,6 +16,22 @@
 
 ---
 
+## 0.5.11 — 2026-12-30
+
+用户报「最新会话回复气泡渲染失效」：最新回复里两条台词成段回落成原始文本，但同一消息其余 9 条台词气泡正常。
+
+- 现场：`chat-mya78ljg-u0mtqy`（银梦界）第 2 楼 11 条气泡 9 正常 / 2 失败，失败两处都是「一行被劈成两个 `<p>`」：`…コスプレかなんか？` / `〉「诶，那耳朵是真的吗？还是什么cosplay？」`、`…って噂の…` / `〉「保健室……那个保健老师……？」`；刷新后依旧（持久层 displayText/projectionText/template HTML 全是完整一行，服务端 `projectDisplayParts` 切出的 markdown part 也是干净的 19 行）
+- 根因：**宿主自带「正文排版 → 自动分段」**（`TAVERN_PROSE_DEFAULTS = { paragraphs: true, sentences: 2 }`，默认开）。`bubbleProseText()` 在非流式渲染前调 `layoutTavernProseText(text)`：超过 40 字的段落按 `。！？!?…` 切成句、每 2 句一组用 `\n\n` 重拼。失败的台词行正好被切成 3 句（日语前半 / 日语后半 / `〉「中文台词」`），前两块拼一起、第三块单独 → 在 `〉` 与 `「` 之间插入空行 → MarkdownText 渲染成两个 `<p>` → bubble-lite 拿到的只剩半句（没有闭合 `〉`），匹配失败回落原文。成功行都是 ≤2 句或切点恰好在句末
+- 修复（仅改插件 `lib/client.js`，未动宿主）：`decorateBubbles` 第 2 步后新增 **2.5 跨块拼回** `mergeSplitBubbleBlocks(body, sessionId)`：
+  - 只对「`<p>/<div>/<li>` 以格式开符（〔/【）起头、自身不成一颗气泡、不含已有气泡」的块启动
+  - 向后按 `nextElementSibling` 累加文本（上限 8 块 / 600 字）；下一块若也是格式开符行头则不吃；拼成完整一颗气泡才动手
+  - 动手时首块换成气泡（记 `data-bl-src` 原文、`data-bl-html` 原 innerHTML、`data-bl-merged-tails` 尾巴数），被吃掉的后续块加 `data-bl-merged="1"` 并 `display:none`（原文保留）；`dropBubble` 还原时按 `data-bl-merged-tails` 把后续块重新亮出来
+  - 不会碰普通旁白、本就完整的气泡行、拼不成气泡的段落（测试覆盖）
+- 备注：宿主这开关描述写「台词行原样保留」，但只认 `#`/`>`/`|`/`<`/`@`/列表等 raw-line 前缀，`〔名字〕` 行不在其中，所以默认开启时就会切；用户若把 设置 → 正文排版 → 自动分段 关掉也能绕过，但插件侧兼容更根本
+- 测试：新增 `test/prose-split.test.cjs`（16 项）——两处真实失败行的切块拼回、台词/译文/首块结构断言、后续块隐藏、旁白与完整气泡行不受影响、重复跑幂等、`dropBubble` 完整还原、下一块为新格式行不吃、拼不成气泡不动；全套 18 个测试文件通过（assets 64 / avatar 53 / card-default 39 / colors 61 / gap 49 / host 64 / marker-gate 9 / marker 36 / md-render 20 / multiline 24 / panel 79 / parser 64 / prompt-basis 26 / promptview 16 / prose-split 16 / render 39 / ui-state 17 / voice 92）
+- `node --check lib/client.js` 通过；`CLIENT_VERSION` → `0.5.11`，`package.json` → `0.5.11`
+
+---
 ## 0.5.10 — 2026-12-21
 
 用户报「最新会话回复气泡渲染失效」：DSHT 10:29 重启后那一次页面加载里，消息区 80 条全是原始 `〔…〕` 文本、朗读键 0 个；10:53 重启应用后气泡自动恢复 80/80。
